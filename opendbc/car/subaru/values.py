@@ -27,9 +27,9 @@ class CarControllerParams:
       self.STEER_DELTA_UP = 35
       self.STEER_MAX = 1439
     elif CP.carFingerprint == CAR.SUBARU_FORESTER:
-      # the EPS slews torque at about 1300 counts/s either way (bench rack); a faster command only saturates its ramp
+      # the EPS slews torque at about 1300 counts/s (bench rack); a faster command only saturates its ramp.
+      # The down rate stays at the panda's: over the driver limit it blocks any frame that drops by less
       self.STEER_DELTA_UP = 26
-      self.STEER_DELTA_DOWN = 26
 
   THROTTLE_MIN = 808
   THROTTLE_MAX = 3400
