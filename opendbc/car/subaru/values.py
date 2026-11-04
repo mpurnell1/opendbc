@@ -12,6 +12,7 @@ Ecu = CarParams.Ecu
 class CarControllerParams:
   def __init__(self, CP):
     self.STEER_STEP = 2                # how often we update the steer cmd
+    self.STEER_MAX = 2047
     self.STEER_DELTA_UP = 50           # torque increase per refresh, 0.8s to max
     self.STEER_DELTA_DOWN = 70         # torque decrease per refresh
     self.STEER_DRIVER_ALLOWANCE = 60   # allowed driver torque before start limiting
@@ -25,8 +26,10 @@ class CarControllerParams:
     elif CP.carFingerprint == CAR.SUBARU_IMPREZA_2020:
       self.STEER_DELTA_UP = 35
       self.STEER_MAX = 1439
-    else:
-      self.STEER_MAX = 2047
+    elif CP.carFingerprint == CAR.SUBARU_FORESTER:
+      # the EPS slews torque at about 1300 counts/s either way (bench rack); a faster command only saturates its ramp
+      self.STEER_DELTA_UP = 26
+      self.STEER_DELTA_DOWN = 26
 
   THROTTLE_MIN = 808
   THROTTLE_MAX = 3400
