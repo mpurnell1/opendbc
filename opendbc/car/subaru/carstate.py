@@ -135,6 +135,9 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     if self.CP.flags & SubaruFlags.PREGLOBAL:
       self.cruise_button = cp_cam.vl["ES_Distance"]["Cruise_Button"]
       self.ready = not cp_cam.vl["ES_DashStatus"]["Not_Ready_Startup"]
+      if self.CP.openpilotLongitudinalControl:
+        self.es_brake_msg = copy.copy(cp_cam.vl["ES_Brake"])
+        self.es_status_msg = copy.copy(cp_cam.vl["ES_Status"])
     else:
       if self.CP.flags & SubaruFlags.STEER_RATE_LIMITED:
         gate_angle = abs(cp.vl["Brake_Pressure_L_R"]["Steering_Angle"])

@@ -125,7 +125,7 @@ class SnGCarState:
     # only the camera copies echo Brake_Status, under openpilot longitudinal on global gen1, where it
     # rides the main bus; the parser adds a message on first read and stays invalid until one arrives,
     # so gen2 (alt bus) and pre-global (no such message) must never ask for it here
-    if self.CP.openpilotLongitudinalControl:
+    if self.CP.openpilotLongitudinalControl and not self.CP.flags & SubaruFlags.PREGLOBAL:
       self.brake_status_msg = copy.copy(cp.vl["Brake_Status"])
 
     if not self.CP.flags & SubaruFlags.HYBRID:

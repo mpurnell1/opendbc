@@ -557,12 +557,14 @@ class TestSubaruLongHold(unittest.TestCase):
       CC = structs.CarControl(enabled=True, longActive=True).as_reader()
       CC_SP = structs.CarControlSP()
       thr = rpm = None
+      preglobal = bool(ci.CP.flags & SubaruFlags.PREGLOBAL)
+      es_distance, es_status = (0x161, 0x162) if preglobal else (0x221, 0x222)
       for _ in range(20):
         _, sends = ci.apply(CC, CC_SP, 0)
         for addr, dat, _ in sends:
-          if addr == 0x221:
-            thr = int.from_bytes(dat[2:4], "little") & 0x1FFF
-          if addr == 0x222:
+          if addr == es_distance:
+            thr = int.from_bytes(dat[0:2] if preglobal else dat[2:4], "little") & 0x1FFF
+          if addr == es_status:
             rpm = int.from_bytes(dat[2:4], "little") & 0x1FFF
       tune = long_tune(car)
       assert thr == int(round(np.interp(v_ego, tune["THROTTLE_HOLD_BP"], tune["THROTTLE_HOLD_V"]))), (car, thr)

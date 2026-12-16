@@ -120,7 +120,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
     # DISABLE_STOCK_AEB included.
     cam_brake = 0
     cam_acc_braking = False
-    if self.CP.openpilotLongitudinalControl:
+    if self.CP.openpilotLongitudinalControl and not (self.CP.flags & SubaruFlags.PREGLOBAL):
       cam_brake_active = bool(CS.es_brake_msg["Cruise_Brake_Active"])
       cam_aeb = CS.es_brake_msg["AEB_Status"] != 0 or CS.out.stockFcw or \
                 CS.es_lkas_state_msg["LKAS_Alert"] == 5 or CS.es_lkas_state_msg["LKAS_Alert_Msg"] == 6 or \
@@ -281,7 +281,14 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
           cruise_button = 0
         self.cruise_button_prev = cruise_button
 
-        can_sends.append(subarucan.create_preglobal_es_distance(self.packer, cruise_button, CS.es_distance_msg))
+        can_sends.append(subarucan.create_preglobal_es_distance(self.packer, cruise_button, CS.es_distance_msg,
+                                                                self.CP.openpilotLongitudinalControl, cruise_brake > 0, cruise_throttle))
+
+        if self.CP.openpilotLongitudinalControl:
+          can_sends.append(subarucan.create_preglobal_es_status(self.packer, CS.es_status_msg, CC.longActive, cruise_brake > 0, cruise_rpm))
+          can_sends.append(subarucan.create_preglobal_es_brake(self.packer, CS.es_brake_msg, CC.longActive, cruise_brake, self.brake_lamp))
+          self.brake_last = cruise_brake
+          self.throttle_last = cruise_throttle
 
     else:
       if self.frame % 10 == 0:

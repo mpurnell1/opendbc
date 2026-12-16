@@ -3,9 +3,12 @@
 
 #include "opendbc/safety/declarations.h"
 #include "opendbc/safety/modes/subaru_common.h"
+#include "opendbc/safety/modes/subaru.h"
 
 // Preglobal platform
+// 0x160 is ES_Brake
 // 0x161 is ES_CruiseThrottle
+// 0x162 is ES_Status
 // 0x164 is ES_LKAS
 
 #define MSG_SUBARU_PG_CruiseControl         0x144U
@@ -13,7 +16,9 @@
 #define MSG_SUBARU_PG_Wheel_Speeds          0xD4U
 #define MSG_SUBARU_PG_Brake_Pedal           0xD1U
 #define MSG_SUBARU_PG_ES_LKAS               0x164U
+#define MSG_SUBARU_PG_ES_Brake              0x160U
 #define MSG_SUBARU_PG_ES_Distance           0x161U
+#define MSG_SUBARU_PG_ES_Status             0x162U
 #define MSG_SUBARU_PG_Steering_Torque       0x371U
 
 #define SUBARU_PG_MAIN_BUS 0U
@@ -22,6 +27,11 @@
 #define SUBARU_PG_COMMON_TX_MSGS \
   {MSG_SUBARU_PG_ES_Distance, SUBARU_PG_MAIN_BUS, 8, .check_relay = true}, \
   {MSG_SUBARU_PG_ES_LKAS,     SUBARU_PG_MAIN_BUS, 8, .check_relay = true}, \
+
+// with ES_Distance these are the camera's longitudinal burst; the relay check keeps its own off the car
+#define SUBARU_PG_LONG_TX_MSGS \
+  {MSG_SUBARU_PG_ES_Brake,    SUBARU_PG_MAIN_BUS, 8, .check_relay = true}, \
+  {MSG_SUBARU_PG_ES_Status,   SUBARU_PG_MAIN_BUS, 8, .check_relay = true}, \
 
 #define SUBARU_PG_STOP_AND_GO_TX_MSGS \
   {MSG_SUBARU_PG_Throttle,    SUBARU_PG_CAM_BUS,  8, .check_relay = false}, \
@@ -44,6 +54,12 @@ static void subaru_preglobal_rx_hook(const CANPacket_t *msg) {
   // update vehicle moving with any non-zero wheel speed
   if (msg_matches(msg, MSG_SUBARU_PG_Wheel_Speeds, SUBARU_PG_MAIN_BUS)) {
     safety.vehicle_moving = (GET_BYTES_LE(msg, 0, 4) | GET_BYTES_LE(msg, 4, 4)) != 0U;
+
+    uint32_t fl = GET_BYTES_LE(msg, 0, 2);
+    uint32_t fr = GET_BYTES_LE(msg, 2, 2);
+    uint32_t rl = GET_BYTES_LE(msg, 4, 2);
+    uint32_t rr = GET_BYTES_LE(msg, 6, 2);
+    UPDATE_VEHICLE_SPEED((float)(fl + fr + rl + rr) / 4.0f * 0.0592f * KPH_TO_MS);
   }
 
   if (msg_matches(msg, MSG_SUBARU_PG_Brake_Pedal, SUBARU_PG_MAIN_BUS)) {
@@ -79,12 +95,35 @@ static bool subaru_preglobal_tx_hook(const CANPacket_t *msg) {
     }
   }
 
+  if (safety_setup.subaru_longitudinal) {
+    // the gen1 limits until this platform's own are measured: its camera asks more throttle for the
+    // same acceleration (up to 4467 counts), so they bind early here
+    const LongitudinalLimits limits = subaru_long_limits();
+
+    if ((msg->addr == MSG_SUBARU_PG_ES_Brake) && longitudinal_brake_checks((int)GET_BYTES_LE(msg, 0, 2), limits)) {
+      tx = false;
+    }
+
+    if ((msg->addr == MSG_SUBARU_PG_ES_Distance) && longitudinal_gas_checks((int)(GET_BYTES_LE(msg, 0, 2) & 0x1FFFU), limits)) {
+      tx = false;
+    }
+
+    if ((msg->addr == MSG_SUBARU_PG_ES_Status) && longitudinal_transmission_rpm_checks((int)GET_BYTES_LE(msg, 2, 2), limits)) {
+      tx = false;
+    }
+  }
+
   return tx;
 }
 
 static safety_config subaru_preglobal_init(uint16_t param) {
   static const CanMsg SUBARU_PG_TX_MSGS[] = {
     SUBARU_PG_COMMON_TX_MSGS
+  };
+
+  static const CanMsg SUBARU_PG_LONG_TX_MSGS_LIST[] = {
+    SUBARU_PG_COMMON_TX_MSGS
+    SUBARU_PG_LONG_TX_MSGS
   };
 
   static const CanMsg subaru_pg_stop_and_go_tx_msgs[] = {
@@ -107,8 +146,19 @@ static safety_config subaru_preglobal_init(uint16_t param) {
 
   safety_setup.subaru_pg_reversed_driver_torque = GET_FLAG(param, SUBARU_PG_PARAM_REVERSED_DRIVER_TORQUE);
 
-  safety_config ret = safety_setup.subaru_stop_and_go ? BUILD_SAFETY_CFG(subaru_preglobal_rx_checks, subaru_pg_stop_and_go_tx_msgs) : \
-                                           BUILD_SAFETY_CFG(subaru_preglobal_rx_checks, SUBARU_PG_TX_MSGS);
+  safety_setup.subaru_longitudinal = false;
+#ifdef ALLOW_DEBUG
+  const uint16_t SUBARU_PG_PARAM_LONGITUDINAL = 2;
+  safety_setup.subaru_longitudinal = GET_FLAG(param, SUBARU_PG_PARAM_LONGITUDINAL);
+#endif
+
+  safety_config ret;
+  if (safety_setup.subaru_longitudinal) {
+    ret = BUILD_SAFETY_CFG(subaru_preglobal_rx_checks, SUBARU_PG_LONG_TX_MSGS_LIST);
+  } else {
+    ret = safety_setup.subaru_stop_and_go ? BUILD_SAFETY_CFG(subaru_preglobal_rx_checks, subaru_pg_stop_and_go_tx_msgs) : \
+                                            BUILD_SAFETY_CFG(subaru_preglobal_rx_checks, SUBARU_PG_TX_MSGS);
+  }
   return ret;
 }
 

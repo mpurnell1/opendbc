@@ -214,10 +214,7 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
   }
 }
 
-static bool subaru_tx_hook(const CANPacket_t *msg) {
-  const TorqueSteeringLimits SUBARU_STEERING_LIMITS      = SUBARU_STEERING_LIMITS_GENERATOR(2047, 50, 70);
-  const TorqueSteeringLimits SUBARU_GEN2_STEERING_LIMITS = SUBARU_STEERING_LIMITS_GENERATOR(1500, 35, 50);
-
+static LongitudinalLimits subaru_long_limits(void) {
   // Speed-dependent gas ceiling, which is the limit #3689 asks for before Subaru longitudinal can
   // be enabled: "the longitudinal limits need to be speed-dependent".
   //
@@ -248,7 +245,7 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
   // which we decline to follow it.
   const int SUBARU_MAX_GAS = safety_min_int((int)safety_interpolate(SUBARU_MAX_GAS_LOOKUP, fudged_speed), 4100);
 
-  const LongitudinalLimits SUBARU_LONG_LIMITS = {
+  const LongitudinalLimits limits = {
     .min_gas = 808,       // appears to be engine braking
     .max_gas = SUBARU_MAX_GAS,
     .inactive_gas = 1818,  // this is zero acceleration
@@ -257,6 +254,13 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
     .min_transmission_rpm = 0,
     .max_transmission_rpm = 3600,
   };
+  return limits;
+}
+
+static bool subaru_tx_hook(const CANPacket_t *msg) {
+  const TorqueSteeringLimits SUBARU_STEERING_LIMITS      = SUBARU_STEERING_LIMITS_GENERATOR(2047, 50, 70);
+  const TorqueSteeringLimits SUBARU_GEN2_STEERING_LIMITS = SUBARU_STEERING_LIMITS_GENERATOR(1500, 35, 50);
+  const LongitudinalLimits SUBARU_LONG_LIMITS = subaru_long_limits();
 
   bool tx = true;
   bool violation = false;

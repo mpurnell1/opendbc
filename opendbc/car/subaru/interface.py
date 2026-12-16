@@ -98,7 +98,9 @@ class CarInterface(CarInterfaceBase):
     else:
       raise ValueError(f"unknown car: {candidate}")
 
-    ret.alphaLongitudinalAvailable = not (ret.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.PREGLOBAL |
+    # pre-global by platform: each is enabled once its camera's ES_Brake, ES_Distance and ES_Status have been read from a route
+    ret.alphaLongitudinalAvailable = candidate == CAR.SUBARU_OUTBACK_PREGLOBAL_2018 or \
+                                     not (ret.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.PREGLOBAL |
                                                        SubaruFlags.LKAS_ANGLE | SubaruFlags.HYBRID))
     # Per model, alongside the controller's own tables; see LONG_TUNE in values.py.
     tune = long_tune(candidate)
