@@ -3335,6 +3335,16 @@
     ],
     "package": "EyeSight Driver Assistance"
   },
+  "Subaru Crosstrek 2025": {
+    "platform": "SUBARU_CROSSTREK_2025",
+    "make": "Subaru",
+    "brand": "subaru",
+    "model": "Crosstrek",
+    "year": [
+      "2025"
+    ],
+    "package": "All"
+  },
   "Subaru Forester 2017-18": {
     "platform": "SUBARU_FORESTER_PREGLOBAL",
     "make": "Subaru",
@@ -3355,6 +3365,18 @@
       "2019",
       "2020",
       "2021"
+    ],
+    "package": "All"
+  },
+  "Subaru Forester 2022-24": {
+    "platform": "SUBARU_FORESTER_2022",
+    "make": "Subaru",
+    "brand": "subaru",
+    "model": "Forester",
+    "year": [
+      "2022",
+      "2023",
+      "2024"
     ],
     "package": "All"
   },

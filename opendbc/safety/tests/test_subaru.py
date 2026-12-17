@@ -673,6 +673,22 @@ class TestSubaruGen2AngleStockLongitudinalSafety(TestSubaruStockLongitudinalSafe
   FWD_BLACKLISTED_ADDRS = fwd_blacklisted_addr(SubaruMsg.ES_LKAS_ANGLE)
 
 
+class TestSubaruGen1AngleLongitudinalSafety(TestSubaruLongitudinalSafetyBase, TestSubaruAngleSafetyBase):
+  ANGLE_CRUISE_BUS = SUBARU_CAM_BUS
+  FLAGS = SubaruSafetyFlags.LKAS_ANGLE | SubaruSafetyFlags.LONG
+  SAFETY_PARAM = FLAGS
+  TX_MSGS = lkas_tx_msgs(SUBARU_MAIN_BUS, SubaruMsg.ES_LKAS_ANGLE) + long_tx_msgs(SUBARU_MAIN_BUS)
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status,
+                                               SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment)}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status,
+                                            SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment]}
+
+  def _set_speed(self, speed):
+    # the angle tests' _speed_msg takes m/s
+    for _ in range(6):
+      self.assertTrue(self._rx(self._speed_msg(speed)))
+
+
 class TestSubaruReleaseSafety(unittest.TestCase):
   def test_angle_commands_blocked(self):
     safety = libsafety_py.ffi.dlopen(libsafety_py._build_libsafety(release=True))

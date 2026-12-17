@@ -457,6 +457,8 @@ LONG_TUNE: dict = {
   CAR.SUBARU_ASCENT:       dict(_ASCENT_LONG),      # hold, gains, step and coastdown measured; the rest inherited
   # stock holds this car on the Forester's throttle and RPM within the scatter of 23 min of cruise on six cars; the rest inherited
   CAR.SUBARU_OUTBACK_PREGLOBAL_2018: dict(_FORESTER_LONG),
+  # its camera's ES_Brake, ES_Distance and ES_Status are the gen1 frames bit for bit (50 public segments); tables inherited
+  CAR.SUBARU_FORESTER_2022: dict(_FORESTER_LONG),
 }
 
 
@@ -468,6 +470,9 @@ def long_tune(candidate) -> dict:
   read a value from it."""
   return LONG_TUNE.get(candidate, _CROSSTREK_LONG)
 
+
+# the angle LKAS platforms driven on the angle port; the rest stay dashcam
+ANGLE_LKAS_CARS = (CAR.SUBARU_CROSSTREK_2025, CAR.SUBARU_FORESTER_2022)
 
 SUBARU_VERSION_REQUEST = bytes([uds.SERVICE_TYPE.READ_DATA_BY_IDENTIFIER]) + \
   p16(uds.DATA_IDENTIFIER_TYPE.APPLICATION_DATA_IDENTIFICATION)

@@ -3,7 +3,7 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.carstate import CarState
-from opendbc.car.subaru.values import CAR, LONG_TUNE, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, \
+from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, LONG_TUNE, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, \
                                       SubaruSafetyFlags, long_tune
 
 
@@ -21,7 +21,7 @@ class CarInterface(CarInterfaceBase):
     # - proper panda safety setup (use the correct cruise_activated bit, throttle from Throttle_Hybrid, etc)
     ret.dashcamOnly = bool(ret.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.HYBRID))
     if ret.flags & SubaruFlags.LKAS_ANGLE:
-      ret.dashcamOnly = is_release or candidate != CAR.SUBARU_CROSSTREK_2025
+      ret.dashcamOnly = is_release or candidate not in ANGLE_LKAS_CARS
     ret.autoResumeSng = False
 
     # Detect infotainment message sent from the camera
@@ -122,7 +122,8 @@ class CarInterface(CarInterfaceBase):
   @staticmethod
   def _get_params_sp(stock_cp: structs.CarParams, ret: structs.CarParamsSP, candidate, fingerprint: dict[int, dict[int, int]],
                      car_fw: list[structs.CarParams.CarFw], alpha_long: bool, is_release_sp: bool, docs: bool) -> structs.CarParamsSP:
-    stock_cp.dashcamOnly = bool(stock_cp.flags & (SubaruFlags.LKAS_ANGLE | SubaruFlags.HYBRID))
+    stock_cp.dashcamOnly = bool(stock_cp.flags & SubaruFlags.HYBRID) or \
+                           bool(stock_cp.flags & SubaruFlags.LKAS_ANGLE and candidate not in ANGLE_LKAS_CARS)
 
     if not stock_cp.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID):
       stock_cp.autoResumeSng = True
