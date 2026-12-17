@@ -3,7 +3,7 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.carstate import CarState
-from opendbc.car.subaru.values import CAR, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, \
+from opendbc.car.subaru.values import CAR, LONG_TUNE, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, \
                                       SubaruSafetyFlags, long_tune
 
 
@@ -98,10 +98,7 @@ class CarInterface(CarInterfaceBase):
     else:
       raise ValueError(f"unknown car: {candidate}")
 
-    # pre-global by platform: each is enabled once its camera's ES_Brake, ES_Distance and ES_Status have been read from a route
-    ret.alphaLongitudinalAvailable = candidate == CAR.SUBARU_OUTBACK_PREGLOBAL_2018 or \
-                                     not (ret.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.PREGLOBAL |
-                                                       SubaruFlags.LKAS_ANGLE | SubaruFlags.HYBRID))
+    ret.alphaLongitudinalAvailable = candidate in LONG_TUNE
     # Per model, alongside the controller's own tables; see LONG_TUNE in values.py.
     tune = long_tune(candidate)
     ret.longitudinalActuatorDelay = tune["LONGITUDINAL_ACTUATOR_DELAY"]

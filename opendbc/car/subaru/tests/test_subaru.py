@@ -5,6 +5,7 @@ from opendbc.car import Bus
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.subaru.carstate import HIGH_ANGLE_CUT_DEG, HIGH_ANGLE_GATE_SPEED_KPH, HIGH_ANGLE_HANDS_ON_TORQUE, HIGH_ANGLE_RESTORE_DEG
+from opendbc.car.subaru import subarucan
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
 from opendbc.car import structs
 from opendbc.car.subaru.values import DBC, LONG_TUNE, CarControllerParams, SubaruFlags, long_tune
@@ -569,6 +570,37 @@ class TestSubaruLongHold(unittest.TestCase):
       tune = long_tune(car)
       assert thr == int(round(np.interp(v_ego, tune["THROTTLE_HOLD_BP"], tune["THROTTLE_HOLD_V"]))), (car, thr)
       assert rpm == int(round(np.interp(v_ego, tune["RPM_HOLD_BP"], tune["RPM_HOLD_V"]))), (car, rpm)
+
+
+class TestSubaruPreglobalCameraFrames(unittest.TestCase):
+  """Frames a 2019 Outback's camera sent, rebuilt from their parsed values by the builders that replace them."""
+
+  ES_BRAKE = ("0000000000000404", "0000800000000282", "0500c000000003c8", "fa01d000000002cd")
+  ES_DISTANCE = ("1a2780ff000000c0", "282391ff0050002b", "d73081ff003000b7", "2823e39b00400009")
+  ES_STATUS = ("0000000004000400", "00037f0489000300", "0002de05e7000200")
+
+  def setUp(self):
+    dbc = DBC["SUBARU_OUTBACK_PREGLOBAL_2018"][Bus.pt]
+    self.packer = CANPacker(dbc)
+    self.parser = CANParser(dbc, [("ES_Brake", 20), ("ES_Distance", 20), ("ES_Status", 20)], 2)
+
+  def _parsed(self, name, addr, frame):
+    self.parser.update([(0, [CanData(addr, bytes.fromhex(frame), 2)])])
+    return self.parser.vl[name]
+
+  def test_the_builders_reproduce_the_cameras_frames(self):
+    for frame in self.ES_BRAKE:
+      v = self._parsed("ES_Brake", 0x160, frame)
+      sent = subarucan.create_preglobal_es_brake(self.packer, v, bool(v["Cruise_Activated"]), int(v["Brake_Pressure"]), bool(v["Cruise_Brake_Lights"]))
+      assert sent[1].hex() == frame
+    for frame in self.ES_DISTANCE:
+      v = self._parsed("ES_Distance", 0x161, frame)
+      sent = subarucan.create_preglobal_es_distance(self.packer, v["Cruise_Button"], v, True, bool(v["Cruise_Brake_Active"]), int(v["Cruise_Throttle"]))
+      assert sent[1].hex() == frame
+    for frame in self.ES_STATUS:
+      v = self._parsed("ES_Status", 0x162, frame)
+      sent = subarucan.create_preglobal_es_status(self.packer, v, bool(v["Cruise_Activated"]), bool(v["Brake"]), int(v["Cruise_RPM"]))
+      assert sent[1].hex() == frame
 
 
 class TestSubaruThrottleShapes(unittest.TestCase):
