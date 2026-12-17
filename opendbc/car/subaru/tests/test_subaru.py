@@ -1,7 +1,7 @@
 import unittest
 
 from opendbc.can import CANPacker
-from opendbc.car import Bus
+from opendbc.car import Bus, DT_CTRL, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.subaru.carstate import HIGH_ANGLE_CUT_DEG, HIGH_ANGLE_GATE_SPEED_KPH, HIGH_ANGLE_HANDS_ON_TORQUE, HIGH_ANGLE_RESTORE_DEG
@@ -64,9 +64,9 @@ class TestSubaruHighAngleGuard(unittest.TestCase):
 
   def test_one_transition_per_excursion(self):
     ci, packer = self._interface("SUBARU_FORESTER")
-    profile = list(range(0, 130)) + list(range(130, -1, -1))
+    profile = list(range(130)) + list(range(130, -1, -1))
     flags = [self._step(ci, packer, a) for a in profile]
-    edges = sum(1 for a, b in zip(flags, flags[1:]) if a != b)
+    edges = sum(1 for a, b in zip(flags, flags[1:], strict=False) if a != b)
     assert edges == 2, edges
     assert flags[profile.index(HIGH_ANGLE_CUT_DEG + 1)]
     assert not flags[-1]
@@ -105,3 +105,34 @@ class TestSubaruHighAngleGuard(unittest.TestCase):
     ci, packer = self._interface("SUBARU_FORESTER")
     assert self._step(ci, packer, 0, warning=1)
     assert not self._step(ci, packer, 0, warning=0)
+
+
+class TestSubaruSteerRateFaultAvoidance(unittest.TestCase):
+  def _request_bits(self, deg_per_s, seconds=1.0):
+    """LKAS_Request of each ES_LKAS frame while the wheel turns at a steady rate with lateral active."""
+    CarInterface = interfaces["SUBARU_FORESTER"]
+    fingerprints = dict.fromkeys(range(7), {})
+    CP = CarInterface.get_params("SUBARU_FORESTER", fingerprints, [], alpha_long=False, is_release=False, docs=False)
+    CP_SP = CarInterface.get_params_sp(CP, "SUBARU_FORESTER", fingerprints, [], alpha_long=False, is_release_sp=False, docs=False)
+    ci, packer = CarInterface(CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
+    CC = structs.CarControl(latActive=True)
+    CC.actuators.torque = 0.2
+    bits = []
+    for frame in range(round(seconds / DT_CTRL)):
+      angle = deg_per_s * frame * DT_CTRL
+      frames = [packer.make_can_msg("Brake_Pressure_L_R", 0, {"Steering_Angle": angle}),
+                packer.make_can_msg("Steering_Torque", 0, {"Steering_Angle": angle})]
+      ci.update([(frame * 10_000_000, [CanData(*f) for f in frames])])
+      _, can_sends = ci.apply(CC.as_reader(), structs.CarControlSP(), frame * 10_000_000)
+      bits += [bool(dat[3] & 0x20) for address, dat, _ in can_sends if address == 0x122]
+    return bits
+
+  def test_request_cut_before_the_wheel_turns_20_deg_in_a_second(self):
+    # 21 deg/s is under MAX_STEER_RATE, and the EPS warns at 20 deg within a second of unbroken request
+    bits = self._request_bits(21)
+    cut = bits.index(False)
+    assert 21 * cut * DT_CTRL * 2 < 20  # ES_LKAS goes out every second frame
+    assert all(bits[:cut])
+
+  def test_a_slow_wheel_keeps_the_request(self):
+    assert all(self._request_bits(10, seconds=3.0))
