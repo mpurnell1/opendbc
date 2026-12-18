@@ -829,6 +829,18 @@ class TestSubaruCruiseState(unittest.TestCase):
           self.assertEqual(cs.update(parsers)[0].cruiseState.enabled, status)
 
 
+class TestSubaruDistanceBars(unittest.TestCase):
+  def test_the_cameras_follow_distance_is_reported(self):
+    for platform, bars in ((CAR.SUBARU_FORESTER, 3), (CAR.SUBARU_OUTBACK_PREGLOBAL_2018, 3), (CAR.SUBARU_FORESTER_PREGLOBAL, 0)):
+      with self.subTest(platform=platform):
+        cp = CarInterface.get_non_essential_params(platform)
+        cs = CarState(cp, CarInterface.get_non_essential_params_sp(cp, platform))
+        parsers = cs.get_can_parsers(cp, cs.CP_SP)
+        if bars:
+          parsers[Bus.cam].vl["ES_DashStatus"]["Cruise_Distance"] = bars
+        self.assertEqual(cs.update(parsers)[1].distanceBars, bars)
+
+
 class TestSubaruSteerRateFaultAvoidance(unittest.TestCase):
   def _request_bits(self, deg_per_s, seconds=1.0):
     """LKAS_Request of each ES_LKAS frame while the wheel turns at a steady rate with lateral active."""
