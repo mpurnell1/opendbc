@@ -498,6 +498,16 @@ _FORESTER_2022_LONG: dict = {
   "THR_DECEL_V": [0.22, 0.05, -0.08, -0.12, -0.18, -0.25, -0.25, -0.23, -0.22, -0.25, -0.25],
 }
 
+# The 2020-22 Outback against the 2019-21 Forester, both read the same way from comma's public segments (45 and 42
+# cars, about 600 minutes of stock cruise each, no pitch): its camera holds about 65 more throttle at every speed
+# and 130 more Cruise_RPM up to 30 m/s, and adds the same throttle per m/s^2. The public Legacys (3 cars) are too
+# few to tell apart from it. The 2.5 and the turbo 2.4 are not separated.
+_OUTBACK_GEN2_LONG: dict = {
+  **_FORESTER_LONG,
+  "THROTTLE_HOLD_V": [1818, 1941, 2023, 2045, 2184, 2222, 2332, 2532, 2673, 2701, 2766, 2830, 2948, 3064, 3207, 3268, 3281],
+  "RPM_HOLD_V": [600, 1196, 1225, 1246, 1282, 1299, 1323, 1394, 1464, 1586, 1741, 1807, 1898, 2062, 2156, 2326, 2452],
+}
+
 # A 2019 Outback 3.6R, from 12 minutes of stock cruise with the grade removed (34 of driving, to 28 m/s):
 # the hold pair, and the throttle and RPM it adds per m/s^2 above 8 m/s, two to three and a half times
 # the Forester's. Stock tops out near 4700 counts. The ceiling is three points, the same three the panda
@@ -539,6 +549,9 @@ LONG_TUNE: dict = {
   CAR.SUBARU_FORESTER_PREGLOBAL: dict(_FORESTER_LONG),
   # its camera's ES_Brake, ES_Distance and ES_Status are the gen1 frames bit for bit (50 public segments)
   CAR.SUBARU_FORESTER_2022: dict(_FORESTER_2022_LONG),
+  # gen2: openpilot longitudinal only on a swapped harness (SubaruFlags.SWAPPED_HARNESS)
+  CAR.SUBARU_OUTBACK: dict(_OUTBACK_GEN2_LONG),
+  CAR.SUBARU_LEGACY: dict(_OUTBACK_GEN2_LONG),
 }
 
 
