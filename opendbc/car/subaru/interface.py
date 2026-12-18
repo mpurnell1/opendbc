@@ -3,7 +3,7 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.carstate import CarState
-from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, \
+from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CanBus, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, \
                                       SubaruSafetyFlags, long_tune
 
 
@@ -15,6 +15,11 @@ class CarInterface(CarInterfaceBase):
   def _get_params(ret: structs.CarParams, candidate: CAR, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
     ret.brand = "subaru"
     ret.radarUnavailable = True
+
+    # Steering_Torque is only on the steering bus. With the pairs swapped the powertrain bus is laid out as gen1's main bus,
+    # so the car takes gen1's paths, with the steering bus's messages read from the tap.
+    if ret.flags & SubaruFlags.GLOBAL_GEN2 and 0x119 in fingerprint[CanBus.alt] and 0x119 not in fingerprint[CanBus.main]:
+      ret.flags = (ret.flags & ~SubaruFlags.GLOBAL_GEN2.value) | SubaruFlags.SWAPPED_HARNESS.value
     # for HYBRID CARS to be upstreamed, we need:
     # - replacement for ES_Distance so we can cancel the cruise control
     # - to find the Cruise_Activated bit from the car
@@ -42,8 +47,11 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.LKAS_ANGLE.value
       if candidate == CAR.SUBARU_ASCENT:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.ASCENT.value
+      if ret.flags & SubaruFlags.SWAPPED_HARNESS:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.SWAPPED_HARNESS.value
 
-    ret.steerLimitTimer = 0.4
+    # the camera steers a swapped-harness car, so openpilot's steering is never saturated
+    ret.steerLimitTimer = float('inf') if ret.flags & SubaruFlags.SWAPPED_HARNESS else 0.4
     ret.steerActuatorDelay = 0.1
 
     if not (ret.flags & SubaruFlags.LKAS_ANGLE):
@@ -106,7 +114,7 @@ class CarInterface(CarInterfaceBase):
     else:
       raise ValueError(f"unknown car: {candidate}")
 
-    ret.alphaLongitudinalAvailable = candidate in LONG_TUNE
+    ret.alphaLongitudinalAvailable = candidate in LONG_TUNE or bool(ret.flags & SubaruFlags.SWAPPED_HARNESS)
     # Per model, alongside the controller's own tables; see LONG_TUNE in values.py.
     if candidate == CAR.SUBARU_OUTBACK_PREGLOBAL_2018 and any(fw.ecu == structs.CarParams.Ecu.engine and fw.fwVersion in OUTBACK_H6_ENGINE_FW for fw in car_fw):
       ret.flags |= SubaruFlags.ENGINE_H6.value

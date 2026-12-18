@@ -696,6 +696,38 @@ class TestSubaruGen1AngleLongitudinalSafety(TestSubaruLongitudinalSafetyBase, Te
       self.assertTrue(self._rx(self._speed_msg(speed)))
 
 
+class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafetyBase):
+  """A gen2 car with the harness's CAN pairs swapped: the powertrain bus crosses the relay where gen1's main bus does,
+  and the steering bus is the tap."""
+  SAFETY_PARAM = SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS
+  TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS]] + long_tx_msgs(SUBARU_MAIN_BUS) + \
+            [[SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status),
+                             SUBARU_CAM_BUS: (SubaruMsg.Brake_Status, SubaruMsg.Throttle)}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status],
+                           SUBARU_MAIN_BUS: [SubaruMsg.Brake_Status, SubaruMsg.Throttle]}
+  RX_CHECK_MSGS = (("Throttle", SUBARU_MAIN_BUS), ("Steering_Torque", SUBARU_ALT_BUS), ("Wheel_Speeds", SUBARU_MAIN_BUS),
+                   ("Brake_Status", SUBARU_MAIN_BUS), ("CruiseControl", SUBARU_MAIN_BUS), ("ES_LKAS_State", SUBARU_ALT_BUS),
+                   ("ES_Brake", SUBARU_CAM_BUS))
+
+  def test_the_cars_own_frames_satisfy_every_rx_check(self):
+    for counter in range(2):
+      for name, bus in self.RX_CHECK_MSGS:
+        self.assertTrue(self._rx(self.packer.make_can_msg_safety(name, bus, {"COUNTER": counter})), name)
+    self.assertTrue(self.safety.safety_config_valid())
+
+
+class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
+  SAFETY_PARAM = SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE
+  RX_CHECK_MSGS = (("Throttle", SUBARU_MAIN_BUS), ("Steering_Torque", SUBARU_ALT_BUS), ("Wheel_Speeds", SUBARU_MAIN_BUS),
+                   ("Brake_Status", SUBARU_MAIN_BUS), ("ES_Status", SUBARU_CAM_BUS), ("ES_LKAS_State", SUBARU_ALT_BUS),
+                   ("Steering_2", SUBARU_ALT_BUS), ("ES_Brake", SUBARU_CAM_BUS))
+
+  def _pcm_status_msg(self, enable):
+    values = {"Cruise_Activated": enable}
+    return self.packer.make_can_msg_safety("ES_Status", SUBARU_CAM_BUS, values)
+
+
 class TestSubaruReleaseSafety(unittest.TestCase):
   def test_angle_commands_blocked(self):
     safety = libsafety_py.ffi.dlopen(libsafety_py._build_libsafety(release=True))

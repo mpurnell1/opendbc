@@ -38,6 +38,9 @@ class CarState(CarStateBase):
     cp = can_parsers[Bus.pt]
     cp_cam = can_parsers[Bus.cam]
     cp_alt = can_parsers[Bus.alt]
+    # the steering bus and the camera's dash messages on it are the tap on a swapped harness
+    cp_steer = cp_alt if self.CP.flags & SubaruFlags.SWAPPED_HARNESS else cp
+    cp_dash = cp_alt if self.CP.flags & SubaruFlags.SWAPPED_HARNESS else cp_cam
     ret = structs.CarState()
 
     throttle_msg = cp.vl["Throttle"] if not (self.CP.flags & SubaruFlags.HYBRID) else cp_alt.vl["Throttle_Hybrid"]
@@ -82,21 +85,21 @@ class CarState(CarStateBase):
     ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(can_gear, None))
 
     if not (self.CP.flags & SubaruFlags.LKAS_ANGLE):
-      ret.steeringAngleDeg = cp.vl["Steering_Torque"]["Steering_Angle"]
-      steering_updated = len(cp.vl_all["Steering_Torque"]["Steering_Angle"]) > 0
+      ret.steeringAngleDeg = cp_steer.vl["Steering_Torque"]["Steering_Angle"]
+      steering_updated = len(cp_steer.vl_all["Steering_Torque"]["Steering_Angle"]) > 0
     else:
       # Steering_Torque->Steering_Angle exists on SUBARU_FORESTER_2022, SUBARU_OUTBACK_2023, SUBARU_ASCENT_2023 where
       # it is identical to Steering_2's signal. However, it is always zero on newer LKAS_ANGLE cars
       # such as 2024+ Crosstrek, 2023+ Ascent, etc. Use a universal signal for LKAS_ANGLE cars.
-      ret.steeringAngleDeg = cp.vl["Steering_2"]["Steering_Angle"]
-      steering_updated = len(cp.vl_all["Steering_2"]["Steering_Angle"]) > 0
+      ret.steeringAngleDeg = cp_steer.vl["Steering_2"]["Steering_Angle"]
+      steering_updated = len(cp_steer.vl_all["Steering_2"]["Steering_Angle"]) > 0
 
     if not (self.CP.flags & SubaruFlags.PREGLOBAL):
       # ideally we get this from the car, but unclear if it exists. diagnostic software doesn't even have it
       ret.steeringRateDeg = self.angle_rate_calulator.update(ret.steeringAngleDeg, steering_updated)
 
-    ret.steeringTorque = cp.vl["Steering_Torque"]["Steer_Torque_Sensor"]
-    ret.steeringTorqueEps = cp.vl["Steering_Torque"]["Steer_Torque_Output"]
+    ret.steeringTorque = cp_steer.vl["Steering_Torque"]["Steer_Torque_Sensor"]
+    ret.steeringTorqueEps = cp_steer.vl["Steering_Torque"]["Steer_Torque_Output"]
 
     steer_threshold = 75 if self.CP.flags & SubaruFlags.PREGLOBAL else 80
     ret.steeringPressed = abs(ret.steeringTorque) > steer_threshold
@@ -112,11 +115,11 @@ class CarState(CarStateBase):
       #  0x27 and 0x225 may be alternatives.
       cruise_msg = "ES_Status" if self.CP.flags & SubaruFlags.LKAS_ANGLE else "ES_Brake"
       ret.cruiseState.enabled = cp_es_brake.vl[cruise_msg]['Cruise_Activated'] != 0
-      ret.cruiseState.available = cp_cam.vl["ES_DashStatus"]['Cruise_On'] != 0
+      ret.cruiseState.available = cp_dash.vl["ES_DashStatus"]['Cruise_On'] != 0
     else:
       ret.cruiseState.enabled = cp_cruise.vl["CruiseControl"]["Cruise_Activated"] != 0
       ret.cruiseState.available = cp_cruise.vl["CruiseControl"]["Cruise_On"] != 0
-    ret.cruiseState.speed = cp_cam.vl["ES_DashStatus"]["Cruise_Set_Speed"] * CV.KPH_TO_MS
+    ret.cruiseState.speed = cp_dash.vl["ES_DashStatus"]["Cruise_Set_Speed"] * CV.KPH_TO_MS
 
     if (self.CP.flags & SubaruFlags.PREGLOBAL and cp.vl["Dash_State2"]["UNITS"] == 1) or \
        (not (self.CP.flags & SubaruFlags.PREGLOBAL) and cp.vl["Dashlights"]["UNITS"] == 1):
@@ -127,11 +130,11 @@ class CarState(CarStateBase):
                         cp.vl["BodyInfo"]["DOOR_OPEN_RL"],
                         cp.vl["BodyInfo"]["DOOR_OPEN_FR"],
                         cp.vl["BodyInfo"]["DOOR_OPEN_FL"]])
-    ret.steerFaultPermanent = cp.vl["Steering_Torque"]["Steer_Error_1"] == 1
+    ret.steerFaultPermanent = cp_steer.vl["Steering_Torque"]["Steer_Error_1"] == 1
 
     if self.CP.flags & SubaruFlags.PREGLOBAL:
       self.cruise_button = cp_cam.vl["ES_Distance"]["Cruise_Button"]
-      self.ready = not cp_cam.vl["ES_DashStatus"]["Not_Ready_Startup"]
+      self.ready = not cp_dash.vl["ES_DashStatus"]["Not_Ready_Startup"]
       if self.CP.openpilotLongitudinalControl:
         self.es_brake_msg = copy.copy(cp_cam.vl["ES_Brake"])
         self.es_status_msg = copy.copy(cp_cam.vl["ES_Status"])
@@ -152,17 +155,17 @@ class CarState(CarStateBase):
           self.high_angle_cut = True
         elif gate_angle < HIGH_ANGLE_RESTORE_DEG or not gate_armed:
           self.high_angle_cut = False
-      ret.steerFaultTemporary = cp.vl["Steering_Torque"]["Steer_Warning"] == 1 or self.high_angle_cut
-      ret.cruiseState.nonAdaptive = cp_cam.vl["ES_DashStatus"]["Conventional_Cruise"] == 1
+      ret.steerFaultTemporary = cp_steer.vl["Steering_Torque"]["Steer_Warning"] == 1 or self.high_angle_cut
+      ret.cruiseState.nonAdaptive = cp_dash.vl["ES_DashStatus"]["Conventional_Cruise"] == 1
       # Cruise_State is a bitfield (bit0 HOLD, bit1 READY, bit3 OFF), so == 3 was testing
       # READY+HOLD and missing bare HOLD. It reports stock ACC holding itself, which never
       # happens while openpilot drives, and longcontrol's starting_condition blocks on it.
       ret.cruiseState.standstill = not self.CP.openpilotLongitudinalControl and \
-                                   cp_cam.vl["ES_DashStatus"]["Cruise_State"] == 3
-      ret.stockFcw = (cp_cam.vl["ES_LKAS_State"]["LKAS_Alert"] == 1) or \
-                     (cp_cam.vl["ES_LKAS_State"]["LKAS_Alert"] == 2)
+                                   cp_dash.vl["ES_DashStatus"]["Cruise_State"] == 3
+      ret.stockFcw = (cp_dash.vl["ES_LKAS_State"]["LKAS_Alert"] == 1) or \
+                     (cp_dash.vl["ES_LKAS_State"]["LKAS_Alert"] == 2)
 
-      self.es_lkas_state_msg = copy.copy(cp_cam.vl["ES_LKAS_State"])
+      self.es_lkas_state_msg = copy.copy(cp_dash.vl["ES_LKAS_State"])
       self.es_brake_msg = copy.copy(cp_es_brake.vl["ES_Brake"])
 
       # TODO: Hybrid cars don't have ES_Distance, need a replacement
@@ -183,16 +186,16 @@ class CarState(CarStateBase):
     if not (self.CP.flags & SubaruFlags.HYBRID):
       self.es_distance_msg = copy.copy(cp_es_distance.vl["ES_Distance"])
 
-    self.es_dashstatus_msg = copy.copy(cp_cam.vl["ES_DashStatus"])
+    self.es_dashstatus_msg = copy.copy(cp_dash.vl["ES_DashStatus"])
     # The camera keeps the wheel rocker's follow-distance setting, 1 to 4, 0 with cruise main off; the pre-global
     # Forester's ES_DashStatus has none. A step either way reads as a press of the distance button.
-    distance_bars = int(cp_cam.vl["ES_DashStatus"].get("Cruise_Distance", 0))
+    distance_bars = int(cp_dash.vl["ES_DashStatus"].get("Cruise_Distance", 0))
     if distance_bars and self.distance_bars_prev and distance_bars != self.distance_bars_prev:
       ret.buttonEvents = [structs.CarState.ButtonEvent(pressed=pressed, type=structs.CarState.ButtonEvent.Type.gapAdjustCruise)
                           for pressed in (True, False)]
     self.distance_bars_prev = distance_bars
     if self.CP.flags & SubaruFlags.SEND_INFOTAINMENT:
-      self.es_infotainment_msg = copy.copy(cp_cam.vl["ES_Infotainment"])
+      self.es_infotainment_msg = copy.copy(cp_dash.vl["ES_Infotainment"])
 
     return ret
 

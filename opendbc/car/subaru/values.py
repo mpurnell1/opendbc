@@ -239,6 +239,7 @@ class SubaruSafetyFlags(IntFlag):
   LKAS_ANGLE = 8
   PREGLOBAL_OUTBACK_2018_TORQUE = 16
   ASCENT = 32
+  SWAPPED_HARNESS = 64
   PREGLOBAL_ENGINE_H6 = 256
 
 
@@ -248,6 +249,10 @@ class SubaruFlags(IntFlag):
   DISABLE_EYESIGHT = 2
   HAS_BSM = 128  # blind spot monitoring
   ENGINE_H6 = 256  # the 3.6 flat-six, from the engine firmware
+  # A gen2 car whose harness has its CAN pairs swapped, so the powertrain bus crosses the relay and the steering bus is
+  # the tap: openpilot can replace the camera's cruise messages and cannot steer
+  # https://community.sunnypilot.ai/t/how-to-flip-can-bus-pairs-on-hyundai-kia-genesis-camera-harness/2276
+  SWAPPED_HARNESS = 512
 
   # Static flags
   GLOBAL_GEN2 = 4
