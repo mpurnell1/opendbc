@@ -170,9 +170,7 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, MSG_SUBARU_ES_LKAS_State, SUBARU_CAM_BUS)) {
     int lkas_hud = (msg->data[2] & 0x0CU) >> 2U;
-    if (lkas_hud >= 1) {
-      safety.mads_button_press = MADS_BUTTON_PRESSED;
-    }
+    safety.mads_button_press = (lkas_hud >= 1) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
 
     // LKAS_Alert is bits 32-36: 1 and 2 are the forward collision beeps, 5 pre-collision activated;
     // LKAS_Alert_Msg is bits 12-14, 6 being pre-collision braking

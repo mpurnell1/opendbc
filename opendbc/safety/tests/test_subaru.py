@@ -114,6 +114,21 @@ class TestSubaruSafetyBase(common.CarSafetyTest):
             self._rx(self._lkas_button_msg(False, mads_button_press))
             self.assertEqual(enable_mads and mads_button_press in range(1, 4),
                              self.safety.get_controls_allowed_lateral())
+
+  def test_lkas_button_reengages_after_a_heartbeat_disengage(self):
+    self.safety.set_mads_params(True, False, False)
+    for _ in range(3):
+      self.assertTrue(self._rx(self._lkas_button_msg(False, 0)))
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+      self.assertTrue(self._rx(self._lkas_button_msg(False, 1)))
+      self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+      self.safety.set_heartbeat_engaged_mads(False)
+      for _ in range(3):
+        self.safety.mads_heartbeat_check()
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+
 class TestSubaruStockLongitudinalSafetyBase(TestSubaruSafetyBase):
   def _cancel_msg(self, cancel, cruise_throttle=0):
     values = {"Cruise_Cancel": cancel, "Cruise_Throttle": cruise_throttle}
