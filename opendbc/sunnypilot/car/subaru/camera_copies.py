@@ -34,6 +34,11 @@ THROTTLE_CRUISE_V_BY_CAR = {
   CAR.SUBARU_IMPREZA_2020: [0, 0, 20, 28, 41, 48, 55, 64, 85, 136, 136],
   CAR.SUBARU_IMPREZA: [0, 0, 13, 23, 40, 47, 56, 64, 86, 134, 134],
   CAR.SUBARU_ASCENT: [0, 0, 3, 14, 21, 26, 31, 37, 43, 52, 70],
+  # the larger group of the public 2020-22 cars; the rest answer 8 to 35 higher above 3000
+  CAR.SUBARU_OUTBACK: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
+  CAR.SUBARU_LEGACY: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
+  # a 2025 Impreza, a 2025 Crosstrek within 5 of it
+  CAR.SUBARU_CROSSTREK_2025: [0, 0, 27, 36, 43, 50, 57, 63, 76, 105, 105],
 }
 
 # The camera holds the car at a standstill on its own brake until the driver taps the gas or RESUME;
