@@ -114,7 +114,7 @@ class CarInterface(CarInterfaceBase):
     else:
       raise ValueError(f"unknown car: {candidate}")
 
-    ret.alphaLongitudinalAvailable = candidate in LONG_TUNE or bool(ret.flags & SubaruFlags.SWAPPED_HARNESS)
+    ret.alphaLongitudinalAvailable = (candidate in LONG_TUNE and not ret.flags & SubaruFlags.GLOBAL_GEN2) or bool(ret.flags & SubaruFlags.SWAPPED_HARNESS)
     # Per model, alongside the controller's own tables; see LONG_TUNE in values.py.
     if candidate == CAR.SUBARU_OUTBACK_PREGLOBAL_2018 and any(fw.ecu == structs.CarParams.Ecu.engine and fw.fwVersion in OUTBACK_H6_ENGINE_FW for fw in car_fw):
       ret.flags |= SubaruFlags.ENGINE_H6.value
