@@ -537,6 +537,8 @@ class TestSubaruLongHold(unittest.TestCase):
   def _interface(self, car, alpha_long):
     CarInterface = interfaces[car]
     fingerprints = dict.fromkeys(range(7), {})
+    if CAR[car].config.flags & SubaruFlags.GLOBAL_GEN2:
+      fingerprints[1] = {0x119: 8}  # Steering_Torque on the tap: a swapped harness
     CP = CarInterface.get_params(car, fingerprints, [], alpha_long=alpha_long, is_release=False, docs=False)
     return CarInterface(CP)
 
