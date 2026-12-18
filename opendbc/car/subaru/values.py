@@ -586,6 +586,14 @@ FW_QUERY_CONFIG = FwQueryConfig(
       whitelist_ecus=[Ecu.fwdCamera],
       bus=0,
     ),
+    # the same on the tapped bus, where a swapped harness leaves the camera
+    Request(
+      [SUBARU_VERSION_REQUEST],
+      [SUBARU_VERSION_RESPONSE],
+      whitelist_ecus=[Ecu.fwdCamera],
+      bus=1,
+      obd_multiplexing=False,
+    ),
     Request(
       [SUBARU_ALT_VERSION_REQUEST],
       [SUBARU_ALT_VERSION_RESPONSE],
