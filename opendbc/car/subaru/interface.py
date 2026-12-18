@@ -38,7 +38,7 @@ class CarInterface(CarInterfaceBase):
         ret.flags |= SubaruFlags.HAS_BSM.value
       ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.subaruPreglobal)]
     else:
-      if 0x228 in fingerprint[0]:
+      if 0x228 in fingerprint[CanBus.alt if ret.flags & SubaruFlags.SWAPPED_HARNESS else CanBus.main]:
         ret.flags |= SubaruFlags.HAS_BSM.value
       ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.subaru)]
       if ret.flags & SubaruFlags.GLOBAL_GEN2:
