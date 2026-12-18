@@ -3335,12 +3335,13 @@
     ],
     "package": "EyeSight Driver Assistance"
   },
-  "Subaru Crosstrek 2025": {
+  "Subaru Crosstrek 2024-25": {
     "platform": "SUBARU_CROSSTREK_2025",
     "make": "Subaru",
     "brand": "subaru",
     "model": "Crosstrek",
     "year": [
+      "2024",
       "2025"
     ],
     "package": "All"
@@ -3403,6 +3404,17 @@
       "2022"
     ],
     "package": "EyeSight Driver Assistance"
+  },
+  "Subaru Impreza 2024-25": {
+    "platform": "SUBARU_CROSSTREK_2025",
+    "make": "Subaru",
+    "brand": "subaru",
+    "model": "Impreza",
+    "year": [
+      "2024",
+      "2025"
+    ],
+    "package": "All"
   },
   "Subaru Legacy 2015-18": {
     "platform": "SUBARU_LEGACY_PREGLOBAL",
