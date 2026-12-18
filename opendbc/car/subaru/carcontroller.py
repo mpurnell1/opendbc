@@ -138,7 +138,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
       else:
         self.angle_filter.x = actuators.steeringAngleDeg
 
-    if (self.frame % self.p.STEER_STEP) == 0:
+    if (self.frame % self.p.STEER_STEP) == 0 and not (self.CP.flags & SubaruFlags.SWAPPED_HARNESS):
       if self.CP.flags & SubaruFlags.LKAS_ANGLE:
         # Panda resets its reference to its newest angle sample on inactive frames sent before it sees the
         # ES_Status engage edge, which may be newer than CarState. Send one more inactive frame after engaging,
@@ -386,7 +386,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
           self.throttle_last = cruise_throttle
 
     else:
-      if self.frame % 10 == 0:
+      if self.frame % 10 == 0 and not (self.CP.flags & SubaruFlags.SWAPPED_HARNESS):
         can_sends.append(subarucan.create_es_dashstatus(self.packer, self.frame // 10, CS.es_dashstatus_msg,
                                                         CC.enabled, self.CP.openpilotLongitudinalControl, CC.longActive,
                                                         lead_visible, hud_control.leadDistanceBars,

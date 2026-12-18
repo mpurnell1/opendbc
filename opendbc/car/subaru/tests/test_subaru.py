@@ -496,6 +496,50 @@ class TestSubaruCameraCopies(unittest.TestCase):
     assert all(p[0] == 17 for p in self._tap(ci, packer, brake_last=0, throttle_last=2000, driver_pedal=17))
 
 
+class TestSubaruSwappedHarness(unittest.TestCase):
+  # Steering_Torque on the tapped bus only
+  FINGERPRINT = {**dict.fromkeys(range(7), {}), 1: {0x119: 8}}
+
+  def _interface(self, car):
+    CP = interfaces[car].get_params(car, self.FINGERPRINT, [], alpha_long=True, is_release=False, docs=False)
+    CP_SP = interfaces[car].get_params_sp(CP, car, self.FINGERPRINT, [], alpha_long=True, is_release_sp=False, docs=False)
+    CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
+    return interfaces[car](CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
+
+  def test_a_gen2_car_takes_gen1s_longitudinal_and_no_steering(self):
+    for car, safety_param in (("SUBARU_OUTBACK", SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS),
+                              ("SUBARU_CROSSTREK_2025", SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE)):
+      ci, _ = self._interface(car)
+      assert ci.CP.flags & SubaruFlags.SWAPPED_HARNESS and ci.CP.openpilotLongitudinalControl, car
+      assert ci.CP.safetyConfigs[0].safetyParam == safety_param, car
+      CC = structs.CarControl(enabled=True, latActive=True, longActive=True).as_reader()
+      sent = set()
+      for _ in range(10):
+        ci.update([(0, [])])
+        sent |= {(addr, bus) for addr, _, bus in ci.apply(CC, structs.CarControlSP(), 0)[1]}
+      assert sent == {(0x220, 0), (0x221, 0), (0x222, 0), (0x13c, 2), (0x40, 2)}, car
+
+  def test_steering_and_the_cameras_dash_are_read_from_the_tap(self):
+    ci, packer = self._interface("SUBARU_OUTBACK")
+    frames = [CanData(*packer.make_can_msg("Steering_Torque", 1, {"Steering_Angle": 12.0})),
+              CanData(*packer.make_can_msg("ES_DashStatus", 1, {"Cruise_Set_Speed": 100})),
+              CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1})),
+              CanData(*packer.make_can_msg("ES_Brake", 2, {"Brake_Pressure": 120}))]
+    ci.update([(0, frames)])  # the parser drops the first frame after construction
+    CS, _ = ci.update([(0, frames)])
+    assert abs(CS.steeringAngleDeg - 12.0) < 0.1
+    assert abs(CS.cruiseState.speed - 100 / 3.6) < 0.1
+    assert CS.cruiseState.enabled
+    assert ci.CS.es_brake_msg["Brake_Pressure"] == 120
+
+  def test_throttle_copy_answers_as_each_cars_own_engine_does(self):
+    for car, expected in (("SUBARU_OUTBACK", 50), ("SUBARU_LEGACY", 50), ("SUBARU_CROSSTREK_2025", 57)):
+      ci, packer = self._interface(car)
+      frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": 2800})),
+                CanData(*packer.make_can_msg("Throttle", 0, {}))]
+      assert {d[5] for d in TestSubaruCameraCopies._copies(self, ci, frames, 0x40, 3)} == {expected}, car
+
+
 class TestSubaruDisengageBeep(unittest.TestCase):
   def _alert(self, alpha_long):
     car = "SUBARU_FORESTER"

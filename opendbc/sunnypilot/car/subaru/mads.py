@@ -39,7 +39,8 @@ class MadsCarState(MadsCarStateBase):
     return events
 
   def update_mads(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
-    cp_cam = can_parsers[Bus.cam]
+    # the camera's ES_LKAS_State is on the tapped steering bus of a swapped harness
+    cp_cam = can_parsers[Bus.alt if self.CP.flags & SubaruFlags.SWAPPED_HARNESS else Bus.cam]
 
     self.prev_lkas_button = self.lkas_button
     if not self.CP.flags & SubaruFlags.PREGLOBAL:
