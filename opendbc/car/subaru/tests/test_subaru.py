@@ -935,3 +935,20 @@ class TestSubaruEsDistanceSafetyFields(unittest.TestCase):
     addr, dat, _ = create_preglobal_es_distance(packer, 0, src, long_enabled=True, brake_cmd=False, cruise_throttle=1818)
     parser.update([(0, [CanData(addr, dat, 0)])])
     self.assertEqual(parser.vl["ES_Distance"]["Cruise_Fault"], 0)
+
+  def test_preglobal_sng_keeps_odd_parity(self):
+    from opendbc.sunnypilot.car.subaru.subarucan_ext import create_brake_pedal, create_throttle
+    cp = structs.CarParams(flags=int(SubaruFlags.PREGLOBAL))
+    packer = CANPacker("subaru_outback_2015_generated")
+    thr_base = {s: 0 for s in ["Throttle_Pedal", "COUNTER", "Signal1", "Not_Full_Throttle", "Signal2",
+                               "Engine_RPM", "Off_Throttle", "Signal3", "Throttle_Cruise", "Throttle_Combo",
+                               "Throttle_Body", "Off_Throttle_2", "Signal4"]}
+    for cnt in range(16):
+      for send_resume in (False, True):
+        thr_base["COUNTER"] = cnt
+        _, dat, _ = create_throttle(packer, cp, thr_base, send_resume)
+        self.assertEqual(int.from_bytes(dat, "little").bit_count() % 2, 1, (cnt, send_resume))
+    bp_base = {"Speed": 0, "Brake_Pedal": 0, "Signal1": 0}
+    for send_resume in (False, True):
+      _, dat, _ = create_brake_pedal(packer, cp, bp_base, send_resume)
+      self.assertEqual(int.from_bytes(dat, "little").bit_count() % 2, 1, send_resume)
