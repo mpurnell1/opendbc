@@ -240,6 +240,7 @@ class SubaruSafetyFlags(IntFlag):
   PREGLOBAL_OUTBACK_2018_TORQUE = 16
   ASCENT = 32
   SWAPPED_HARNESS = 64
+  CAMERA_BRAKE = 128
   PREGLOBAL_ENGINE_H6 = 256
 
 
@@ -253,6 +254,9 @@ class SubaruFlags(IntFlag):
   # the tap: openpilot can replace the camera's cruise messages and cannot steer
   # https://community.sunnypilot.ai/t/how-to-flip-can-bus-pairs-on-hyundai-kia-genesis-camera-harness/2276
   SWAPPED_HARNESS = 512
+  # The camera's brake command has an authenticated copy (0x22B: ES_Brake's pressure, counter and brake bit, then a
+  # 4 byte MAC) on the newer cars, so the camera keeps the brake and openpilot replaces the throttle side only
+  CAMERA_BRAKE = 1024
 
   # Static flags
   GLOBAL_GEN2 = 4

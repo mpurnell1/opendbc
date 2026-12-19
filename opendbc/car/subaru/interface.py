@@ -20,6 +20,8 @@ class CarInterface(CarInterfaceBase):
     # so the car takes gen1's paths, with the steering bus's messages read from the tap.
     if ret.flags & SubaruFlags.GLOBAL_GEN2 and 0x119 in fingerprint[CanBus.alt] and 0x119 not in fingerprint[CanBus.main]:
       ret.flags = (ret.flags & ~SubaruFlags.GLOBAL_GEN2.value) | SubaruFlags.SWAPPED_HARNESS.value
+      if 0x22b in fingerprint[CanBus.camera]:
+        ret.flags |= SubaruFlags.CAMERA_BRAKE.value
     # for HYBRID CARS to be upstreamed, we need:
     # - replacement for ES_Distance so we can cancel the cruise control
     # - to find the Cruise_Activated bit from the car
@@ -49,6 +51,8 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.ASCENT.value
       if ret.flags & SubaruFlags.SWAPPED_HARNESS:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.SWAPPED_HARNESS.value
+      if ret.flags & SubaruFlags.CAMERA_BRAKE:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.CAMERA_BRAKE.value
 
     # the camera steers a swapped-harness car, so openpilot's steering is never saturated
     ret.steerLimitTimer = float('inf') if ret.flags & SubaruFlags.SWAPPED_HARNESS else 0.4
