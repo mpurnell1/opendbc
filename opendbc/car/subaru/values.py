@@ -242,6 +242,7 @@ class SubaruSafetyFlags(IntFlag):
   SWAPPED_HARNESS = 64
   CAMERA_BRAKE = 128
   PREGLOBAL_ENGINE_H6 = 256
+  TURBO_GAS = 512
 
 
 class SubaruFlags(IntFlag):
@@ -257,6 +258,8 @@ class SubaruFlags(IntFlag):
   # The camera's brake command has an authenticated copy (0x22B: ES_Brake's pressure, counter and brake bit, then a
   # 4 byte MAC) on the newer cars, so the camera keeps the brake and openpilot replaces the throttle side only
   CAMERA_BRAKE = 1024
+  # The FA24F 2.4L turbo engine on Outback/Legacy XT, from engine firmware bytes 2c a0 / 2c a2
+  ENGINE_TURBO = 2048
 
   # Static flags
   GLOBAL_GEN2 = 4
@@ -503,15 +506,26 @@ _FORESTER_2022_LONG: dict = {
   "THR_DECEL_V": [0.22, 0.05, -0.08, -0.12, -0.18, -0.25, -0.25, -0.23, -0.22, -0.25, -0.25],
 }
 
-# The 2020-22 Outback against the 2019-21 Forester, both read the same way from comma's public segments (45 and 42
-# cars, about 600 minutes of stock cruise each, no pitch): its camera holds about 65 more throttle at every speed
-# and 130 more Cruise_RPM up to 30 m/s, and adds the same throttle per m/s^2. The public Legacys (3 cars) are too
-# few to tell apart from it. The 2.5 and the turbo 2.4 are not separated.
+# 2020-22 Outback and Legacy split by engine FW across 47 public cars (no pitch):
+# - 2.5L NA (25 cars, FW bytes 22 60 / 22 61): 0.0% of highway frames > 4100, keeps standard 4100 ceiling.
+# - 2.4L Turbo XT (22 cars, FW bytes 2c a0 / 2c a2, same FA24F as Ascent): holds ~300 more throttle and ~200 less
+#   RPM at highway speed, with 2.9-3.1% of highway frames > 4100; shares Ascent's FA24F gas ceiling under TURBO_GAS
+#   while keeping the 600 brake cap.
 _OUTBACK_GEN2_LONG: dict = {
   **_FORESTER_LONG,
-  "THROTTLE_HOLD_V": [1818, 1941, 2023, 2045, 2184, 2222, 2332, 2532, 2673, 2701, 2766, 2830, 2948, 3064, 3207, 3268, 3281],
-  "RPM_HOLD_V": [600, 1196, 1225, 1246, 1282, 1299, 1323, 1394, 1464, 1586, 1741, 1807, 1898, 2062, 2156, 2326, 2452],
+  "THROTTLE_HOLD_V": [1818, 1938, 1993, 2075, 2188, 2271, 2346, 2456, 2537, 2611, 2710, 2710, 2715, 2844, 2899, 3184, 3225],
+  "RPM_HOLD_V": [600, 1250, 1264, 1277, 1295, 1326, 1339, 1398, 1445, 1592, 1729, 1796, 1864, 1987, 2105, 2482, 2774],
 }
+
+_OUTBACK_GEN2_XT_LONG: dict = {
+  **_FORESTER_LONG,
+  "THROTTLE_HOLD_V": [1818, 2120, 2160, 2200, 2275, 2510, 2540, 2665, 2850, 2870, 3010, 3025, 3040, 3160, 3265, 3550, 3725],
+  "RPM_HOLD_V": [600, 1080, 1095, 1105, 1110, 1173, 1183, 1214, 1292, 1450, 1553, 1566, 1673, 1776, 1881, 2053, 2161],
+  "THROTTLE_MAX": 5000,
+  "THROTTLE_MAX_BP": [0.0, 9.0, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 3600, 5000],
+}
+OUTBACK_TURBO_ENGINE_FW_BYTES = (b'\x2c\xa0', b'\x2c\xa2')
 
 # A 2023 Ascent, over the 2019-21 Ascent (same 2.4L turbo): 65 s of grade-corrected stock cruise from one car, 5 to
 # 18 m/s. Steady cruise at 14 to 17 m/s holds +85 counts over the 2019-21 Ascent and matches its Cruise_RPM within
@@ -599,6 +613,8 @@ def long_tune(candidate, flags=0) -> dict:
   read a value from it."""
   if candidate == CAR.SUBARU_OUTBACK_PREGLOBAL_2018 and flags & SubaruFlags.ENGINE_H6:
     return _OUTBACK_H6_LONG
+  if candidate in (CAR.SUBARU_OUTBACK, CAR.SUBARU_OUTBACK_2023, CAR.SUBARU_LEGACY) and flags & SubaruFlags.ENGINE_TURBO:
+    return _OUTBACK_GEN2_XT_LONG
   return LONG_TUNE.get(candidate, _CROSSTREK_LONG)
 
 

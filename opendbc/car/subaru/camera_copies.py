@@ -25,15 +25,18 @@ THROTTLE_CRUISE_V_BY_CAR = {
   CAR.SUBARU_IMPREZA_2020: [0, 0, 20, 28, 41, 48, 55, 64, 85, 136, 136],
   CAR.SUBARU_IMPREZA: [0, 0, 13, 23, 40, 47, 56, 64, 86, 134, 134],
   CAR.SUBARU_ASCENT: [0, 0, 3, 14, 21, 26, 31, 37, 43, 52, 70],
-  # the larger group of the public 2020-22 cars; the rest answer 8 to 35 higher above 3000
-  CAR.SUBARU_OUTBACK: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
-  CAR.SUBARU_OUTBACK_2023: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
-  CAR.SUBARU_LEGACY: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
+  # 2020-22 Outback/Legacy 2.5L NA (25 public cars, FW bytes 22 60 / 22 61)
+  CAR.SUBARU_OUTBACK: [0, 0, 24, 32, 41, 49, 56, 63, 76, 113, 161],
+  CAR.SUBARU_OUTBACK_2023: [0, 0, 24, 32, 41, 49, 56, 63, 76, 113, 161],
+  CAR.SUBARU_LEGACY: [0, 0, 24, 32, 41, 49, 56, 63, 76, 113, 161],
   # a 2025 Impreza, a 2025 Crosstrek within 5 of it
   CAR.SUBARU_CROSSTREK_2025: [0, 0, 27, 36, 43, 50, 57, 63, 76, 105, 105],
   # a 2023 Ascent (stock cruise, pedal up)
   CAR.SUBARU_ASCENT_2023: [0, 1, 14, 35, 40, 46, 51, 52, 60, 73, 95],
 }
+
+# 2020-22 Outback/Legacy 2.4L Turbo XT (22 public cars, FW bytes 2c a0 / 2c a2)
+OUTBACK_XT_THROTTLE_CRUISE_V = [0, 0, 18, 29, 36, 42, 50, 57, 65, 77, 100]
 
 # The camera holds the car at a standstill on its own brake until the driver taps the gas or RESUME;
 # openpilot pulling away under that hold is the one disagreement the copies cannot hide, so the copy
@@ -51,7 +54,10 @@ GAS_TAP_MAX_FRAMES = int(2.0 / DT_CTRL)
 class CameraCopiesController:
   def __init__(self, CP: structs.CarParams):
     self.camera_echo = CP.openpilotLongitudinalControl and not (CP.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID | SubaruFlags.PREGLOBAL))
-    self.throttle_cruise_v = THROTTLE_CRUISE_V_BY_CAR.get(CP.carFingerprint, THROTTLE_CRUISE_V)
+    if CP.carFingerprint in (CAR.SUBARU_OUTBACK, CAR.SUBARU_OUTBACK_2023, CAR.SUBARU_LEGACY) and CP.flags & SubaruFlags.ENGINE_TURBO:
+      self.throttle_cruise_v = OUTBACK_XT_THROTTLE_CRUISE_V
+    else:
+      self.throttle_cruise_v = THROTTLE_CRUISE_V_BY_CAR.get(CP.carFingerprint, THROTTLE_CRUISE_V)
     self.gas_tap_frames = 0
 
   def create_camera_copies(self, packer, CC: structs.CarControl, CS: CarStateBase, frame: int) -> list[CanData]:

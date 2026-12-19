@@ -272,7 +272,8 @@ static LongitudinalLimits subaru_long_limits(void) {
     {0.0f, 9.0f, 36.0f},           // m/s
     {2618.0f, 3600.0f, 5000.0f},   // counts
   };
-  const int SUBARU_MAX_GAS = safety_setup.subaru_ascent ? (int)safety_interpolate(SUBARU_ASCENT_MAX_GAS_LOOKUP, fudged_speed) : SUBARU_GEN1_MAX_GAS;
+  const int SUBARU_MAX_GAS = (safety_setup.subaru_ascent || safety_setup.subaru_turbo_gas) ?
+                             (int)safety_interpolate(SUBARU_ASCENT_MAX_GAS_LOOKUP, fudged_speed) : SUBARU_GEN1_MAX_GAS;
 
   const LongitudinalLimits limits = {
     .min_gas = 808,       // appears to be engine braking
@@ -479,11 +480,14 @@ static safety_config subaru_init(uint16_t param) {
 
   safety_setup.subaru_longitudinal = false;
   safety_setup.subaru_ascent = false;
+  safety_setup.subaru_turbo_gas = false;
 #ifdef ALLOW_DEBUG
   const uint16_t SUBARU_PARAM_LONGITUDINAL = 2;
   safety_setup.subaru_longitudinal = GET_FLAG(param, SUBARU_PARAM_LONGITUDINAL);
   const uint16_t SUBARU_PARAM_ASCENT = 32;
   safety_setup.subaru_ascent = GET_FLAG(param, SUBARU_PARAM_ASCENT);
+  const uint16_t SUBARU_PARAM_TURBO_GAS = 512;
+  safety_setup.subaru_turbo_gas = GET_FLAG(param, SUBARU_PARAM_TURBO_GAS);
 #endif
 
   safety_config ret;
