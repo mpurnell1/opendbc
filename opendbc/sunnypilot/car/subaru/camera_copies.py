@@ -36,6 +36,7 @@ THROTTLE_CRUISE_V_BY_CAR = {
   CAR.SUBARU_ASCENT: [0, 0, 3, 14, 21, 26, 31, 37, 43, 52, 70],
   # the larger group of the public 2020-22 cars; the rest answer 8 to 35 higher above 3000
   CAR.SUBARU_OUTBACK: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
+  CAR.SUBARU_OUTBACK_2023: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
   CAR.SUBARU_LEGACY: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
   # a 2025 Impreza, a 2025 Crosstrek within 5 of it
   CAR.SUBARU_CROSSTREK_2025: [0, 0, 27, 36, 43, 50, 57, 63, 76, 105, 105],
