@@ -30,6 +30,8 @@ THROTTLE_CRUISE_V_BY_CAR = {
   CAR.SUBARU_LEGACY: [0, 0, 18, 29, 37, 43, 50, 57, 65, 78, 100],
   # a 2025 Impreza, a 2025 Crosstrek within 5 of it
   CAR.SUBARU_CROSSTREK_2025: [0, 0, 27, 36, 43, 50, 57, 63, 76, 105, 105],
+  # a 2023 Ascent (stock cruise, pedal up)
+  CAR.SUBARU_ASCENT_2023: [0, 1, 14, 35, 40, 46, 51, 52, 60, 73, 95],
 }
 
 # The camera holds the car at a standstill on its own brake until the driver taps the gas or RESUME;

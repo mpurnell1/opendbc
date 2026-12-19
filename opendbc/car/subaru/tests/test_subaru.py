@@ -528,7 +528,7 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     assert ci.CS.es_brake_msg["Brake_Pressure"] == 120
 
   def test_throttle_copy_answers_as_each_cars_own_engine_does(self):
-    for car, expected in (("SUBARU_OUTBACK", 50), ("SUBARU_LEGACY", 50), ("SUBARU_CROSSTREK_2025", 57)):
+    for car, expected in (("SUBARU_OUTBACK", 50), ("SUBARU_LEGACY", 50), ("SUBARU_CROSSTREK_2025", 57), ("SUBARU_ASCENT_2023", 51)):
       ci, packer = self._interface(car)
       frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": 2800})),
                 CanData(*packer.make_can_msg("Throttle", 0, {}))]

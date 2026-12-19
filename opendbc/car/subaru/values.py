@@ -513,6 +513,17 @@ _OUTBACK_GEN2_LONG: dict = {
   "RPM_HOLD_V": [600, 1196, 1225, 1246, 1282, 1299, 1323, 1394, 1464, 1586, 1741, 1807, 1898, 2062, 2156, 2326, 2452],
 }
 
+# A 2023 Ascent, over the 2019-21 Ascent (same 2.4L turbo): 65 s of grade-corrected stock cruise from one car, 5 to
+# 18 m/s. Steady cruise at 14 to 17 m/s holds +85 counts over the 2019-21 Ascent and matches its Cruise_RPM within
+# 2 rpm; throttle gain is fitted to its pulls from 5 to 18 m/s, and the rest (above 18 m/s, below 5 m/s, coastdown
+# and the Ascent gas ceiling) stays on the 2019-21 Ascent's tables. On a flat road the Ascent ceiling allows at most
+# +1.82 m/s^2 on these tables.
+_ASCENT_2023_LONG: dict = {
+  **_ASCENT_LONG,
+  "THROTTLE_HOLD_V": [1818, 2085, 2185, 2265, 2305, 2345, 2355, 2385, 2476, 2550, 2676, 2789, 2927, 3081, 3345],
+  "THROTTLE_GAIN_V": [848, 663, 660, 815, 1180, 1120, 1120, 1125],
+}
+
 # A 2025 Impreza, from 7 minutes (439 s) of steady stock cruise with the grade removed across two routes, 7 to 28 m/s
 # (highway and city speeds). From 8 to 28 m/s the hold pair, the step and the gains are measured from its camera's
 # commands; below 5 m/s the 2021 Crosstrek's values stay unmeasured. The 2024-25 Crosstrek shares the entry unmeasured.
@@ -575,6 +586,7 @@ LONG_TUNE: dict = {
   CAR.SUBARU_OUTBACK: dict(_OUTBACK_GEN2_LONG),
   CAR.SUBARU_LEGACY: dict(_OUTBACK_GEN2_LONG),
   CAR.SUBARU_CROSSTREK_2025: dict(_CROSSTREK_2025_LONG),
+  CAR.SUBARU_ASCENT_2023: dict(_ASCENT_2023_LONG),
 }
 
 
