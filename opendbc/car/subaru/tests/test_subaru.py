@@ -474,8 +474,8 @@ class TestSubaruSwappedHarness(unittest.TestCase):
   # Steering_Torque on the tapped bus only
   FINGERPRINT = {**dict.fromkeys(range(7), {}), 1: {0x119: 8}}
 
-  def _interface(self, car):
-    CP = interfaces[car].get_params(car, self.FINGERPRINT, [], alpha_long=True, is_release=False, docs=False)
+  def _interface(self, car, car_fw=()):
+    CP = interfaces[car].get_params(car, self.FINGERPRINT, list(car_fw), alpha_long=True, is_release=False, docs=False)
     return interfaces[car](CP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
   def test_a_gen2_car_takes_gen1s_longitudinal_and_no_steering(self):
@@ -528,13 +528,38 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     assert ci.CS.es_brake_msg["Brake_Pressure"] == 120
 
   def test_throttle_copy_answers_as_each_cars_own_engine_does(self):
-    cases = (("SUBARU_OUTBACK", 50), ("SUBARU_OUTBACK_2023", 50), ("SUBARU_LEGACY", 50),
+    cases = (("SUBARU_OUTBACK", 56), ("SUBARU_OUTBACK_2023", 56), ("SUBARU_LEGACY", 56),
              ("SUBARU_CROSSTREK_2025", 57), ("SUBARU_ASCENT_2023", 51))
     for car, expected in cases:
       ci, packer = self._interface(car)
       frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": 2800})),
                 CanData(*packer.make_can_msg("Throttle", 0, {}))]
       assert {d[5] for d in TestSubaruCameraCopies._copies(self, ci, frames, 0x40, 3)} == {expected}, car
+
+  def test_outback_and_legacy_split_na_vs_turbo_xt_by_engine_fw(self):
+    for car in ("SUBARU_OUTBACK", "SUBARU_OUTBACK_2023", "SUBARU_LEGACY"):
+      na_fw = [structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.engine, fwVersion=b"\xbc\x22\x60\x71\x07")]
+      na_ci, packer = self._interface(car, na_fw)
+      assert not (na_ci.CP.flags & SubaruFlags.ENGINE_TURBO), car
+      assert not (na_ci.CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.TURBO_GAS), car
+      assert CarControllerParams(na_ci.CP).THROTTLE_MAX == CarControllerParams.THROTTLE_MAX, car
+      assert CarControllerParams(na_ci.CP).BRAKE_MAX == CarControllerParams.BRAKE_MAX, car
+      na_hi = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": 3900})),
+               CanData(*packer.make_can_msg("Throttle", 0, {}))]
+      assert {d[5] for d in TestSubaruCameraCopies._copies(self, na_ci, na_hi, 0x40, 3)} == {161}, car
+
+      for raw_fw in (b"\xbc\x2c\xa0\x71\x07", b"\xfb\x2c\xa2\x71\x07", b"\xf1\x82\xe2\x2c\xa0\x40\x07"):
+        xt_fw = [structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.engine, fwVersion=raw_fw)]
+        xt_ci, packer = self._interface(car, xt_fw)
+        assert xt_ci.CP.flags & SubaruFlags.ENGINE_TURBO, (car, raw_fw)
+        assert xt_ci.CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.TURBO_GAS, (car, raw_fw)
+        assert CarControllerParams(xt_ci.CP).THROTTLE_MAX == 5000, (car, raw_fw)
+        assert CarControllerParams(xt_ci.CP).BRAKE_MAX == 600, (car, raw_fw)
+        assert long_tune(car, xt_ci.CP.flags)["THROTTLE_HOLD_V"] != long_tune(car, na_ci.CP.flags)["THROTTLE_HOLD_V"], car
+        for cmd, expected in ((2800, 50), (3900, 100)):
+          frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": cmd})),
+                    CanData(*packer.make_can_msg("Throttle", 0, {}))]
+          assert {d[5] for d in TestSubaruCameraCopies._copies(self, xt_ci, frames, 0x40, 3)} == {expected}, (car, raw_fw, cmd)
 
   def test_swapped_harness_skips_high_angle_cut_and_requires_long_tune(self):
     ci, packer = self._interface("SUBARU_OUTBACK")
