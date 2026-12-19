@@ -47,7 +47,7 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.GEN2.value
       if ret.flags & SubaruFlags.LKAS_ANGLE:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.LKAS_ANGLE.value
-      if candidate == CAR.SUBARU_ASCENT:
+      if candidate in (CAR.SUBARU_ASCENT, CAR.SUBARU_ASCENT_2023):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.ASCENT.value
       if ret.flags & SubaruFlags.SWAPPED_HARNESS:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.SWAPPED_HARNESS.value
