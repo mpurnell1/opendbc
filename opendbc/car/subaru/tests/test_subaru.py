@@ -724,9 +724,11 @@ class TestSubaruOutbackEngines(unittest.TestCase):
   def test_the_flat_six_takes_its_own_tune_and_the_rest_the_foresters(self):
     h6 = self._params(OUTBACK_H6_ENGINE_FW[0])
     assert h6.flags & SubaruFlags.ENGINE_H6
+    assert h6.safetyConfigs[0].safetyParam & SubaruSafetyFlags.PREGLOBAL_ENGINE_H6
     assert long_tune(h6.carFingerprint, h6.flags)["THROTTLE_GAIN_V"][-1] == 2400
     assert CarControllerParams(h6).THROTTLE_MAX == 4590
     other = self._params(b'\xc4"@0\x07')
+    assert not (other.safetyConfigs[0].safetyParam & SubaruSafetyFlags.PREGLOBAL_ENGINE_H6)
     assert long_tune(other.carFingerprint, other.flags) == long_tune("SUBARU_FORESTER")
     assert CarControllerParams(other).THROTTLE_MAX == CarControllerParams.THROTTLE_MAX
 
