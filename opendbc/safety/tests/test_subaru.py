@@ -27,6 +27,7 @@ class SubaruMsg(enum.IntEnum):
   ES_Brake          = 0x220
   ES_Distance       = 0x221
   ES_Status         = 0x222
+  ES_Distance_2     = 0x22c
   ES_DashStatus     = 0x321
   ES_LKAS_State     = 0x322
   ES_Infotainment   = 0x323
@@ -726,6 +727,29 @@ class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruGen2SwappedH
   def _pcm_status_msg(self, enable):
     values = {"Cruise_Activated": enable}
     return self.packer.make_can_msg_safety("ES_Status", SUBARU_CAM_BUS, values)
+
+
+class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruGen2SwappedHarnessAngleLongitudinalSafety):
+  """The newer cars authenticate the camera's brake command, so its ES_Brake goes through and openpilot replaces
+  ES_Distance, its second copy and ES_Status."""
+  SAFETY_PARAM = TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.CAMERA_BRAKE
+  TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS], [SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS], [SubaruMsg.ES_Status, SUBARU_MAIN_BUS],
+             [SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_Distance, SubaruMsg.ES_Distance_2, SubaruMsg.ES_Status),
+                             SUBARU_CAM_BUS: (SubaruMsg.Brake_Status, SubaruMsg.Throttle)}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_Distance, SubaruMsg.ES_Distance_2, SubaruMsg.ES_Status],
+                           SUBARU_MAIN_BUS: [SubaruMsg.Brake_Status, SubaruMsg.Throttle]}
+
+  @unittest.skip("openpilot sends no ES_Brake here")
+  def test_brake_safety_check(self):
+    pass
+
+  def test_the_second_distance_message_has_the_same_gas_ceiling(self):
+    self.safety.set_controls_allowed(True)
+    self._set_speed(0.)
+    for gas, allowed in ((self.MAX_GAS, True), (self.MAX_GAS + 1, False)):
+      msg = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": gas})
+      self.assertEqual(allowed, self._tx(msg))
 
 
 class TestSubaruReleaseSafety(unittest.TestCase):

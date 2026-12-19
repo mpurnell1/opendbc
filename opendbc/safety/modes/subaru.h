@@ -32,6 +32,7 @@
 #define MSG_SUBARU_ES_Brake              0x220U
 #define MSG_SUBARU_ES_Distance           0x221U
 #define MSG_SUBARU_ES_Status             0x222U
+#define MSG_SUBARU_ES_Distance_2         0x22cU
 #define MSG_SUBARU_ES_DashStatus         0x321U
 #define MSG_SUBARU_ES_LKAS_State         0x322U
 #define MSG_SUBARU_ES_Infotainment       0x323U
@@ -337,7 +338,7 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
   }
 
   // check es_distance cruise_throttle limits
-  if (msg->addr == MSG_SUBARU_ES_Distance) {
+  if ((msg->addr == MSG_SUBARU_ES_Distance) || (msg->addr == MSG_SUBARU_ES_Distance_2)) {
     uint32_t cruise_throttle = GET_BYTES_LE(msg, 2, 2) & 0x1FFFU;
     bool cruise_cancel = GET_BIT(msg, 56U);
     bool cruise_epb = GET_BIT(msg, 38U);
@@ -396,7 +397,9 @@ static bool subaru_fwd_hook(int bus_num, int addr) {
   // openpilot owns the ES longitudinal burst under gen1 longitudinal except while the camera's AEB
   // actuates; on gen2 the camera is disabled and its ES messages ride the alt bus
   const uint32_t es_addr = (uint32_t)addr;
-  const bool es_long = (es_addr == MSG_SUBARU_ES_Distance) || (es_addr == MSG_SUBARU_ES_Brake) || (es_addr == MSG_SUBARU_ES_Status);
+  // a camera whose brake command is authenticated (0x22B) keeps ES_Brake; its second distance message goes instead
+  const bool es_long = (es_addr == MSG_SUBARU_ES_Distance) || (es_addr == MSG_SUBARU_ES_Status) ||
+                       (es_addr == (safety_setup.subaru_camera_brake ? MSG_SUBARU_ES_Distance_2 : MSG_SUBARU_ES_Brake));
   if (((unsigned int)bus_num == SUBARU_CAM_BUS) && es_long) {
     block_msg = safety_setup.subaru_longitudinal && !safety_setup.subaru_gen2 && !safety.subaru_stock_aeb;
   }
@@ -454,11 +457,20 @@ static safety_config subaru_init(uint16_t param) {
     SUBARU_CAMERA_ECHO_TX_MSGS
   };
 
+  static const CanMsg SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS[] = {
+    {MSG_SUBARU_ES_Distance,       SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    {MSG_SUBARU_ES_Distance_2,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    {MSG_SUBARU_ES_Status,         SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    SUBARU_CAMERA_ECHO_TX_MSGS
+  };
+
   const uint16_t SUBARU_PARAM_GEN2 = 1;
   const uint16_t SUBARU_PARAM_SWAPPED_HARNESS = 64;
+  const uint16_t SUBARU_PARAM_CAMERA_BRAKE = 128;
 
   safety_setup.subaru_gen2 = GET_FLAG(param, SUBARU_PARAM_GEN2);
   safety_setup.subaru_swapped_harness = GET_FLAG(param, SUBARU_PARAM_SWAPPED_HARNESS);
+  safety_setup.subaru_camera_brake = GET_FLAG(param, SUBARU_PARAM_CAMERA_BRAKE);
   safety_setup.subaru_lkas_angle = false;
 #ifdef ALLOW_DEBUG
   const uint16_t SUBARU_PARAM_LKAS_ANGLE = 8;
@@ -481,15 +493,23 @@ static safety_config subaru_init(uint16_t param) {
       {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_ALT_BUS,  8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
       {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     };
-    ret = safety_setup.subaru_longitudinal ? BUILD_SAFETY_CFG(subaru_swapped_harness_angle_rx_checks, SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS) : \
-                                             BUILD_SAFETY_CFG(subaru_swapped_harness_angle_rx_checks, SUBARU_SWAPPED_HARNESS_TX_MSGS);
+    if (safety_setup.subaru_longitudinal) {
+      ret = safety_setup.subaru_camera_brake ? BUILD_SAFETY_CFG(subaru_swapped_harness_angle_rx_checks, SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS) : \
+                                               BUILD_SAFETY_CFG(subaru_swapped_harness_angle_rx_checks, SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS);
+    } else {
+      ret = BUILD_SAFETY_CFG(subaru_swapped_harness_angle_rx_checks, SUBARU_SWAPPED_HARNESS_TX_MSGS);
+    }
   } else if (safety_setup.subaru_swapped_harness) {
     static const RxCheck subaru_swapped_harness_rx_checks[] = {
       SUBARU_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)
       {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     };
-    ret = safety_setup.subaru_longitudinal ? BUILD_SAFETY_CFG(subaru_swapped_harness_rx_checks, SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS) : \
-                                             BUILD_SAFETY_CFG(subaru_swapped_harness_rx_checks, SUBARU_SWAPPED_HARNESS_TX_MSGS);
+    if (safety_setup.subaru_longitudinal) {
+      ret = safety_setup.subaru_camera_brake ? BUILD_SAFETY_CFG(subaru_swapped_harness_rx_checks, SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS) : \
+                                               BUILD_SAFETY_CFG(subaru_swapped_harness_rx_checks, SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS);
+    } else {
+      ret = BUILD_SAFETY_CFG(subaru_swapped_harness_rx_checks, SUBARU_SWAPPED_HARNESS_TX_MSGS);
+    }
   } else if (safety_setup.subaru_lkas_angle && safety_setup.subaru_gen2) {
     static const RxCheck subaru_lkas_angle_gen2_rx_checks[] = {
       SUBARU_LKAS_ANGLE_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_ALT_BUS)

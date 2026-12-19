@@ -491,6 +491,29 @@ class TestSubaruSwappedHarness(unittest.TestCase):
         sent |= {(addr, bus) for addr, _, bus in ci.apply(CC, 0)[1]}
       assert sent == {(0x220, 0), (0x221, 0), (0x222, 0), (0x13c, 2), (0x40, 2)}, car
 
+  def test_an_authenticated_brake_leaves_the_brake_to_the_camera(self):
+    fingerprint = {**self.FINGERPRINT, 2: {0x22b: 8}}
+    car = "SUBARU_CROSSTREK_2025"
+    CP = interfaces[car].get_params(car, fingerprint, [], alpha_long=True, is_release=False, docs=False)
+    assert CP.flags & SubaruFlags.CAMERA_BRAKE
+    assert CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.CAMERA_BRAKE
+    ci, packer = interfaces[car](CP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
+    CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=1.0)).as_reader()
+    sent = []
+    for counter, pressure in ((3, 0), (3, 0), (3, 0), (4, 120), (5, 120)):  # the parser drops the first frame after construction
+      camera = {"ES_Brake": {"Brake_Pressure": pressure, "Cruise_Brake_Active": int(pressure > 0)}, "ES_Distance": {}, "ES_Distance_2": {}, "ES_Status": {}}
+      frames = [CanData(*packer.make_can_msg(name, 2, {"COUNTER": counter, **values})) for name, values in camera.items()]
+      frames.append(CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1})))
+      ci.update([(0, frames)])
+      ci.CS.out.vEgo = 10.0
+      sent.append({addr: dat for addr, dat, bus in ci.apply(CC, 0)[1] if bus == 0})
+    # one burst for each of the camera's, on its counter, without ES_Brake
+    assert [sorted(s) for s in sent[1:]] == [[0x221, 0x222, 0x22c], [], [0x221, 0x222, 0x22c], [0x221, 0x222, 0x22c]], [sorted(s) for s in sent]
+    assert [s[0x221][1] & 0xF for s in sent[3:]] == [4, 5] and [s[0x22c][1] & 0xF for s in sent[3:]] == [4, 5]
+    # and no throttle against the camera's brake
+    assert {int.from_bytes(s[a][2:4], "little") & 0x1FFF for s in sent[3:] for a in (0x221, 0x22c)} == {CarControllerParams.THROTTLE_MIN}
+    assert int.from_bytes(sent[1][0x221][2:4], "little") & 0x1FFF > CarControllerParams.THROTTLE_INACTIVE
+
   def test_steering_and_the_cameras_dash_are_read_from_the_tap(self):
     ci, packer = self._interface("SUBARU_OUTBACK")
     frames = [CanData(*packer.make_can_msg("Steering_Torque", 1, {"Steering_Angle": 12.0})),
