@@ -147,7 +147,7 @@ class CarState(CarStateBase):
           frames = cp.vl_all[name] if "COUNTER" in cp.vl[name] else {}
           self.relay_msgs[name] = [{sig: values[i] for sig, values in frames.items()} for i in range(len(frames["COUNTER"]))]
     else:
-      if self.CP.flags & SubaruFlags.STEER_RATE_LIMITED:
+      if self.CP.flags & SubaruFlags.STEER_RATE_LIMITED and not (self.CP.flags & SubaruFlags.SWAPPED_HARNESS):
         gate_angle = abs(cp.vl["Brake_Pressure_L_R"]["Steering_Angle"])
         gate_armed = cp.vl["Brake_Pedal"]["Speed"] < HIGH_ANGLE_GATE_SPEED_KPH
         hands_on = abs(ret.steeringTorque) >= HIGH_ANGLE_HANDS_ON_TORQUE
