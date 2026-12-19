@@ -83,6 +83,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
     self.throttle_last = CarControllerParams.THROTTLE_INACTIVE
     self.stock_aeb = False
     self.leaving_hold = False
+    self.camera_counter_sent = None
     self.lead_hold = 0
     self.braking = False
     self.brake_lamp = False
@@ -310,6 +311,10 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
       elif not cam_acc_braking or cruise_brake > 0:
         self.leaving_hold = False
       mirror_cam = cam_acc_braking and cam_brake > cruise_brake and not self.leaving_hold
+      if self.CP.flags & SubaruFlags.CAMERA_BRAKE:
+        # the brake is the camera's alone: openpilot has the throttle, and closes it whenever the camera brakes
+        cruise_brake = CarControllerParams.BRAKE_MIN
+        mirror_cam = cam_brake > 0 and not self.leaving_hold
       if mirror_cam:
         cruise_brake = min(int(cam_brake), self.p.BRAKE_MAX)
         self.braking = True
@@ -408,22 +413,32 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
       bus = CanBus.alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else CanBus.main
 
       if self.CP.openpilotLongitudinalControl:
-        if self.frame % 5 == 0:
-          can_sends.append(subarucan.create_es_status(self.packer, self.frame // 5, CS.es_status_msg, bus,
+        # The camera's ES_Brake and its authenticated copy go to the car as they are on a CAMERA_BRAKE car, and the whole
+        # burst shares one counter, so openpilot's frames answer each of the camera's, once, on its counter
+        camera_brake = bool(self.CP.flags & SubaruFlags.CAMERA_BRAKE)
+        counter = int(CS.es_distance_msg["COUNTER"]) if camera_brake else self.frame // 5
+        if counter != self.camera_counter_sent if camera_brake else self.frame % 5 == 0:
+          self.camera_counter_sent = counter
+          can_sends.append(subarucan.create_es_status(self.packer, counter, CS.es_status_msg, bus,
                                                       self.CP.openpilotLongitudinalControl, CC.longActive, cruise_rpm))
 
-          can_sends.append(subarucan.create_es_brake(self.packer, self.frame // 5, CS.es_brake_msg, bus,
-                                                     self.CP.openpilotLongitudinalControl, CC.longActive, cruise_brake,
-                                                     self.brake_lamp))
+          if not camera_brake:
+            can_sends.append(subarucan.create_es_brake(self.packer, counter, CS.es_brake_msg, bus,
+                                                       self.CP.openpilotLongitudinalControl, CC.longActive, cruise_brake,
+                                                       self.brake_lamp))
           self.brake_last = cruise_brake
           self.throttle_last = cruise_throttle
 
           # PCB_Off, LDW_Off and Cruise_Soft_Disable together on the camera's own ES_DashStatus is its temporary stop
           camera_stopped = bool(CS.es_dashstatus_msg["PCB_Off"] and CS.es_dashstatus_msg["LDW_Off"] and
                                 CS.es_dashstatus_msg["Cruise_Soft_Disable"])
-          can_sends.append(subarucan.create_es_distance(self.packer, self.frame // 5, CS.es_distance_msg, bus, pcm_cancel_cmd,
+          can_sends.append(subarucan.create_es_distance(self.packer, counter, CS.es_distance_msg, bus, pcm_cancel_cmd,
                                                         self.CP.openpilotLongitudinalControl, cruise_brake > 0 or self.stock_aeb,
                                                         cruise_throttle, CS.brake_lights, camera_stopped))
+          if camera_brake:
+            can_sends.append(subarucan.create_es_distance(self.packer, counter, CS.es_distance_2_msg, bus, pcm_cancel_cmd,
+                                                          self.CP.openpilotLongitudinalControl, cruise_brake > 0 or self.stock_aeb,
+                                                          cruise_throttle, CS.brake_lights, camera_stopped, "ES_Distance_2"))
       else:
         if pcm_cancel_cmd:
           if not (self.CP.flags & SubaruFlags.HYBRID):

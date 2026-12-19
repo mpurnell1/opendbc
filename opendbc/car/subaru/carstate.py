@@ -184,6 +184,8 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
 
     if not (self.CP.flags & SubaruFlags.HYBRID):
       self.es_distance_msg = copy.copy(cp_es_distance.vl["ES_Distance"])
+    if self.CP.flags & SubaruFlags.CAMERA_BRAKE:
+      self.es_distance_2_msg = copy.copy(cp_cam.vl["ES_Distance_2"])
 
     self.es_dashstatus_msg = copy.copy(cp_dash.vl["ES_DashStatus"])
     # The camera keeps the wheel rocker's follow-distance setting, 1 to 4, 0 with cruise main off
