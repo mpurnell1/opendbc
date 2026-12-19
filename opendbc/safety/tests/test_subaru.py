@@ -750,6 +750,15 @@ class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafet
     self.assertTrue(self.safety.safety_config_valid())
 
 
+class TestSubaruGen2SwappedHarnessTurboGasSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
+  """Outback/Legacy 2.4T XT shares the FA24F gas ceiling with Ascent while keeping the 600-count brake cap."""
+  SAFETY_PARAM = SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.TURBO_GAS
+  MAX_BRAKE = 600
+  MAX_GAS_BP = long_tune(CAR.SUBARU_ASCENT)["THROTTLE_MAX_BP"]
+  MAX_GAS_V = long_tune(CAR.SUBARU_ASCENT)["THROTTLE_MAX_V"]
+  ABSOLUTE_MAX_GAS = long_tune(CAR.SUBARU_ASCENT)["THROTTLE_MAX"]
+
+
 class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
   SAFETY_PARAM = SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE
   RX_CHECK_MSGS = (("Throttle", SUBARU_MAIN_BUS), ("Steering_Torque", SUBARU_ALT_BUS), ("Wheel_Speeds", SUBARU_MAIN_BUS),
