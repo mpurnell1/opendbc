@@ -1,6 +1,14 @@
 from opendbc.car.subaru.values import CanBus, SubaruFlags
 
 
+def preglobal_odd_parity(dat, parity_bit):
+  # Pre-global camera faults on frames without odd whole-frame parity.
+  dat = bytearray(dat)
+  if int.from_bytes(dat, "little").bit_count() % 2 == 0:
+    dat[parity_bit // 8] ^= 1 << (parity_bit % 8)
+  return bytes(dat)
+
+
 def create_counter(msg):
   return (msg["COUNTER"] + 1) % 0x10
 
@@ -39,7 +47,10 @@ def create_throttle(packer, CP, throttle_msg, send_resume):
   if send_resume:
     values["Throttle_Pedal"] = 5
 
-  return packer.make_can_msg("Throttle", CanBus.camera, values)
+  addr, dat, bus = packer.make_can_msg("Throttle", CanBus.camera, values)
+  if CP.flags & SubaruFlags.PREGLOBAL:
+    dat = preglobal_odd_parity(dat, 63)
+  return addr, dat, bus
 
 
 def create_brake_pedal(packer, CP, brake_pedal_msg, send_resume):
@@ -65,4 +76,7 @@ def create_brake_pedal(packer, CP, brake_pedal_msg, send_resume):
   if send_resume:
     values["Speed"] = 1 if CP.flags & SubaruFlags.PREGLOBAL else 3
 
-  return packer.make_can_msg("Brake_Pedal", CanBus.camera, values)
+  addr, dat, bus = packer.make_can_msg("Brake_Pedal", CanBus.camera, values)
+  if CP.flags & SubaruFlags.PREGLOBAL:
+    dat = preglobal_odd_parity(dat, 31)
+  return addr, dat, bus
