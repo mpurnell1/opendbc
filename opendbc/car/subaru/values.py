@@ -513,22 +513,21 @@ _OUTBACK_GEN2_LONG: dict = {
   "RPM_HOLD_V": [600, 1196, 1225, 1246, 1282, 1299, 1323, 1394, 1464, 1586, 1741, 1807, 1898, 2062, 2156, 2326, 2452],
 }
 
-# A 2025 Impreza, from five minutes of steady stock cruise with the grade removed, 7 to 28 m/s. From 16 m/s up the
-# hold pair, the step and the gains are its camera's own. From 8 to 16 m/s the car never held a speed, so the gains
-# there are fitted to its accelerations (+0.3 to +1.1) over a hold drawn down from 17 m/s at the rise the other
-# Subarus show; below 5 m/s the 2021 Crosstrek's. The 2024-25 Crosstrek shares the entry unmeasured.
+# A 2025 Impreza, from 7 minutes (439 s) of steady stock cruise with the grade removed across two routes, 7 to 28 m/s
+# (highway and city speeds). From 8 to 28 m/s the hold pair, the step and the gains are measured from its camera's
+# commands; below 5 m/s the 2021 Crosstrek's values stay unmeasured. The 2024-25 Crosstrek shares the entry unmeasured.
 _CROSSTREK_2025_LONG: dict = {
   **_CROSSTREK_LONG,
   "THROTTLE_HOLD_BP": [0.0, 3.0, 5.0, 8.0, 11.0, 14.0, 17.0, 20.0, 23.5, 27.0, 32.5],
-  "THROTTLE_HOLD_V": [1818, 1870, 1920, 2300, 2405, 2510, 2616, 2672, 2794, 2899, 3065],
+  "THROTTLE_HOLD_V": [1818, 1870, 1920, 1986, 2266, 2393, 2549, 2703, 2815, 2921, 3088],
   "RPM_HOLD_BP": [0.0, 5.0, 8.0, 11.0, 14.0, 17.0, 20.0, 23.5, 27.0, 32.5],
-  "RPM_HOLD_V": [600, 600, 1126, 1158, 1148, 1178, 1279, 1489, 1595, 1760],
+  "RPM_HOLD_V": [600, 600, 1050, 1121, 1176, 1252, 1356, 1586, 1589, 1772],
   "THROTTLE_GAIN_BP": [1.0, 3.0, 5.5, 8.0, 11.0, 14.0, 17.0, 20.0, 23.5, 27.0],  # m/s
-  "THROTTLE_GAIN_V": [400, 510, 550, 385, 442, 453, 478, 569, 471, 518],
+  "THROTTLE_GAIN_V": [400, 510, 550, 576, 579, 575, 551, 492, 431, 420],
   "THROTTLE_STEP_BP": [5.0, 8.0],  # m/s
-  "THROTTLE_STEP_V": [0, 286],
+  "THROTTLE_STEP_V": [0, 319],
   "RPM_GAIN_UP_BP": [8.0, 11.0, 14.0, 17.0, 20.0, 23.5, 27.0],  # m/s
-  "RPM_GAIN_UP_V": [212, 418, 601, 821, 1061, 1254, 1444],
+  "RPM_GAIN_UP_V": [362, 440, 616, 889, 1077, 1196, 1373],
 }
 
 # A 2019 Outback 3.6R, from 12 minutes of stock cruise with the grade removed (34 of driving, to 28 m/s):
