@@ -558,11 +558,24 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     assert ci.CS.es_brake_msg["Brake_Pressure"] == 120
 
   def test_throttle_copy_answers_as_each_cars_own_engine_does(self):
-    for car, expected in (("SUBARU_OUTBACK", 50), ("SUBARU_LEGACY", 50), ("SUBARU_CROSSTREK_2025", 57), ("SUBARU_ASCENT_2023", 51)):
+    cases = (("SUBARU_OUTBACK", 50), ("SUBARU_OUTBACK_2023", 50), ("SUBARU_LEGACY", 50),
+             ("SUBARU_CROSSTREK_2025", 57), ("SUBARU_ASCENT_2023", 51))
+    for car, expected in cases:
       ci, packer = self._interface(car)
       frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": 2800})),
                 CanData(*packer.make_can_msg("Throttle", 0, {}))]
       assert {d[5] for d in TestSubaruCameraCopies._copies(self, ci, frames, 0x40, 3)} == {expected}, car
+
+  def test_swapped_harness_skips_high_angle_cut_and_requires_long_tune(self):
+    ci, packer = self._interface("SUBARU_OUTBACK")
+    frames = [CanData(*packer.make_can_msg("Brake_Pressure_L_R", 0, {"Steering_Angle": 100.0})),
+              CanData(*packer.make_can_msg("Brake_Pedal", 0, {"Speed": 20.0})),
+              CanData(*packer.make_can_msg("Steering_Torque", 1, {"Steer_Torque_Sensor": 0.0, "Steer_Warning": 0}))]
+    ci.update([(0, frames)])
+    CS, _ = ci.update([(0, frames)])
+    assert not CS.steerFaultTemporary
+    CP_legacy25 = interfaces["SUBARU_LEGACY_2025"].get_params("SUBARU_LEGACY_2025", self.FINGERPRINT, [], alpha_long=True, is_release=False, docs=False)
+    assert CP_legacy25.flags & SubaruFlags.SWAPPED_HARNESS and not CP_legacy25.alphaLongitudinalAvailable
 
 
 class TestSubaruDisengageBeep(unittest.TestCase):
