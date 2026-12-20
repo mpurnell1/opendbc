@@ -984,3 +984,42 @@ class TestSubaruGear(unittest.TestCase):
                       (GearShifter.neutral, self.NEUTRAL), (GearShifter.unknown, 0), (GearShifter.unknown, 200)):
       with self.subTest(gear=gear, raw=raw):
         self.assertEqual(self._gear_shifter(CAR.SUBARU_OUTBACK, raw), gear)
+
+
+class TestSubaruForesterLkasButton(unittest.TestCase):
+  def test_es_dashstatus_clears_lkas_bits(self):
+    from opendbc.car.subaru.subarucan import create_preglobal_es_dashstatus
+
+    dbc_name = DBC[CAR.SUBARU_FORESTER_PREGLOBAL][Bus.pt]
+    packer = CANPacker(dbc_name)
+    cp = CANParser(dbc_name, [("ES_DashStatus", 20)], 2)
+    for raw in (bytes([0x30, 0xd0, 0x7b, 0x7f, 0x4f, 0x0f, 0x50, 0x0f]), bytes([0xff] * 8)):
+      cp.update([(1, [CanData(0x163, raw, 2)])])
+      addr, dat, bus = create_preglobal_es_dashstatus(packer, cp.vl["ES_DashStatus"])
+      expected = bytearray(raw)
+      expected[4] &= ~0x4c
+      self.assertEqual((addr, dat, bus), (0x163, bytes(expected), 0))
+
+  def test_lkas_button_toggle(self):
+    ButtonType = structs.CarState.ButtonEvent.Type
+    platform = CAR.SUBARU_FORESTER_PREGLOBAL
+    CarInterface = interfaces[platform]
+    fingerprints = dict.fromkeys(range(7), {})
+    CP = CarInterface.get_params(platform, fingerprints, [], alpha_long=True, is_release=False, docs=False)
+    CP_SP = CarInterface.get_params_sp(CP, platform, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
+    packer = CANPacker(DBC[platform][Bus.pt])
+
+    for initial in (0, 1):
+      with self.subTest(initial=initial):
+        CI = CarInterface(CP, CP_SP)
+        CI.update([])
+
+        def step(ts, btn, ci=CI):
+          addr, dat, _ = packer.make_can_msg("ES_DashStatus", 2, {"LKAS_Button": btn})
+          return [(e.type, e.pressed) for e in ci.update([(ts, [CanData(addr, dat, 2)])])[0].buttonEvents]
+
+        self.assertEqual(step(100, initial), [])
+        self.assertEqual(step(200, initial), [])
+        self.assertEqual(step(300, 1 - initial), [(ButtonType.lkas, True)])
+        self.assertEqual(step(400, 1 - initial), [])
+        self.assertEqual(step(500, initial), [(ButtonType.lkas, True)])

@@ -239,6 +239,7 @@ class SubaruSafetyFlags(IntFlag):
   PREGLOBAL_OUTBACK_2018_TORQUE = 16
   ASCENT = 32
   PREGLOBAL_ENGINE_H6 = 256
+  PREGLOBAL_LKAS_BUTTON = 1024
 
 
 class SubaruFlags(IntFlag):

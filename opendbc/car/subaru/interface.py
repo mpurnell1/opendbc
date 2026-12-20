@@ -95,7 +95,9 @@ class CarInterface(CarInterfaceBase):
     elif candidate in (CAR.SUBARU_FORESTER_PREGLOBAL, CAR.SUBARU_OUTBACK_PREGLOBAL_2018):
       # Outback 2018-2019 and Forester have reversed driver torque signal
       ret.safetyConfigs[0].safetyParam = SubaruSafetyFlags.PREGLOBAL_REVERSED_DRIVER_TORQUE.value
-      if candidate == CAR.SUBARU_OUTBACK_PREGLOBAL_2018:
+      if candidate == CAR.SUBARU_FORESTER_PREGLOBAL:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.PREGLOBAL_LKAS_BUTTON.value
+      elif candidate == CAR.SUBARU_OUTBACK_PREGLOBAL_2018:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.PREGLOBAL_OUTBACK_2018_TORQUE.value
 
     elif candidate == CAR.SUBARU_LEGACY_PREGLOBAL:

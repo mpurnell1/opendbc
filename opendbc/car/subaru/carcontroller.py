@@ -379,6 +379,9 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
         can_sends.append(subarucan.create_preglobal_es_distance(self.packer, cruise_button, CS.es_distance_msg,
                                                                 self.CP.openpilotLongitudinalControl, cruise_brake > 0, cruise_throttle))
 
+        if "LKAS_Button" in CS.es_dashstatus_msg:
+          can_sends.append(subarucan.create_preglobal_es_dashstatus(self.packer, CS.es_dashstatus_msg))
+
         if self.CP.openpilotLongitudinalControl:
           can_sends.append(subarucan.create_preglobal_es_status(self.packer, CS.es_status_msg, CC.longActive, cruise_brake > 0, cruise_rpm))
           can_sends.append(subarucan.create_preglobal_es_brake(self.packer, CS.es_brake_msg, CC.longActive, cruise_brake, self.brake_lamp))

@@ -17,6 +17,7 @@
 #define MSG_SUBARU_PG_Brake_Pedal           0xD1U
 #define MSG_SUBARU_PG_Brake_Type            0xD3U
 #define MSG_SUBARU_PG_ES_LKAS               0x164U
+#define MSG_SUBARU_PG_ES_DashStatus         0x163U
 #define MSG_SUBARU_PG_ES_Brake              0x160U
 #define MSG_SUBARU_PG_ES_Distance           0x161U
 #define MSG_SUBARU_PG_ES_Status             0x162U
@@ -27,6 +28,9 @@
 
 #define SUBARU_PG_LKAS_TX_MSGS \
   {MSG_SUBARU_PG_ES_LKAS,     SUBARU_PG_MAIN_BUS, 8, .check_relay = true}, \
+
+#define SUBARU_PG_FORESTER_DASH_TX_MSG \
+  {MSG_SUBARU_PG_ES_DashStatus, SUBARU_PG_MAIN_BUS, 8, .check_relay = true}, \
 
 #define SUBARU_PG_COMMON_TX_MSGS \
   {MSG_SUBARU_PG_ES_Distance, SUBARU_PG_MAIN_BUS, 8, .check_relay = true}, \
@@ -53,6 +57,13 @@
   {.msg = {{MSG_SUBARU_PG_CruiseControl,   SUBARU_PG_MAIN_BUS, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{MSG_SUBARU_PG_Wheel_Speeds,    SUBARU_PG_MAIN_BUS, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{MSG_SUBARU_PG_Brake_Pedal,     SUBARU_PG_MAIN_BUS, 4, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+
+#define SUBARU_PG_FORESTER_DASH_RX_CHECK \
+  {.msg = {{MSG_SUBARU_PG_ES_DashStatus,   SUBARU_PG_CAM_BUS,  8, 20U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+
+#define SUBARU_PG_LONG_RX_CHECKS \
+  {.msg = {{MSG_SUBARU_PG_Brake_Type,     SUBARU_PG_MAIN_BUS, 7, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+  {.msg = {{MSG_SUBARU_PG_ES_Brake,       SUBARU_PG_CAM_BUS,  8, 20U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 // The 2018-19 Outback 3.6R's camera asks two to three times gen1's throttle for the same acceleration, so
 // the flat-six gets its own gas ceiling (SUBARU_PG_PARAM_ENGINE_H6): gen1's 2618 floor at 3 m/s (stock's
@@ -138,6 +149,15 @@ static void subaru_preglobal_rx_hook(const CANPacket_t *msg) {
     safety.subaru_throttle_pedal_idx = (safety.subaru_throttle_pedal_idx + 1U) % SUBARU_PEDAL_HISTORY_LEN;
     safety.gas_pressed = msg->data[0] != 0U;
   }
+
+  // Forester ES_DashStatus->LKAS_Button (bit 38) is a latch; pulse PRESSED on either edge.
+  if (msg_matches(msg, MSG_SUBARU_PG_ES_DashStatus, SUBARU_PG_CAM_BUS)) {
+    const bool cur = GET_BIT(msg, 38U);
+    safety.mads_button_press = (safety.subaru_pg_lkas_button_valid && (cur != safety.subaru_pg_lkas_button_last)) ?
+      MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
+    safety.subaru_pg_lkas_button_last = cur;
+    safety.subaru_pg_lkas_button_valid = true;
+  }
 }
 
 static bool subaru_preglobal_tx_hook(const CANPacket_t *msg) {
@@ -147,8 +167,8 @@ static bool subaru_preglobal_tx_hook(const CANPacket_t *msg) {
     .max_rt_delta = 940,
     .max_rate_up = 50,
     .max_rate_down = 70,
-    .driver_torque_multiplier = 10,
-    .driver_torque_allowance = 75,
+    .driver_torque_multiplier = 50,
+    .driver_torque_allowance = 60,
     .type = TorqueDriverLimited,
   };
 
@@ -217,8 +237,19 @@ static safety_config subaru_preglobal_init(uint16_t param) {
     SUBARU_PG_COMMON_TX_MSGS
   };
 
+  static const CanMsg SUBARU_PG_FORESTER_TX_MSGS[] = {
+    SUBARU_PG_COMMON_TX_MSGS
+    SUBARU_PG_FORESTER_DASH_TX_MSG
+  };
+
   static const CanMsg SUBARU_PG_LONG_TX_MSGS_LIST[] = {
     SUBARU_PG_LKAS_TX_MSGS
+    SUBARU_PG_LONG_TX_MSGS
+  };
+
+  static const CanMsg SUBARU_PG_FORESTER_LONG_TX_MSGS_LIST[] = {
+    SUBARU_PG_LKAS_TX_MSGS
+    SUBARU_PG_FORESTER_DASH_TX_MSG
     SUBARU_PG_LONG_TX_MSGS
   };
 
@@ -227,18 +258,36 @@ static safety_config subaru_preglobal_init(uint16_t param) {
     SUBARU_PG_STOP_AND_GO_TX_MSGS
   };
 
+  static const CanMsg subaru_pg_forester_stop_and_go_tx_msgs[] = {
+    SUBARU_PG_COMMON_TX_MSGS
+    SUBARU_PG_FORESTER_DASH_TX_MSG
+    SUBARU_PG_STOP_AND_GO_TX_MSGS
+  };
+
   static const RxCheck subaru_preglobal_rx_checks[] = {
     SUBARU_PG_COMMON_RX_CHECKS
+  };
+
+  static const RxCheck subaru_preglobal_forester_rx_checks[] = {
+    SUBARU_PG_COMMON_RX_CHECKS
+    SUBARU_PG_FORESTER_DASH_RX_CHECK
   };
 
   // the driver's pedal in openpilot's Brake_Type copy is checked against the car's
   static const RxCheck subaru_preglobal_long_rx_checks[] = {
     SUBARU_PG_COMMON_RX_CHECKS
-    {.msg = {{MSG_SUBARU_PG_Brake_Type,     SUBARU_PG_MAIN_BUS, 7, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-    {.msg = {{MSG_SUBARU_PG_ES_Brake,       SUBARU_PG_CAM_BUS,  8, 20U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    SUBARU_PG_LONG_RX_CHECKS
+  };
+
+  static const RxCheck subaru_preglobal_forester_long_rx_checks[] = {
+    SUBARU_PG_COMMON_RX_CHECKS
+    SUBARU_PG_FORESTER_DASH_RX_CHECK
+    SUBARU_PG_LONG_RX_CHECKS
   };
 
   subaru_common_init();
+  safety.subaru_pg_lkas_button_valid = false;
+  safety.subaru_pg_lkas_button_last = false;
 
   const uint16_t SUBARU_PG_PARAM_REVERSED_DRIVER_TORQUE = 4;
 
@@ -250,6 +299,9 @@ static safety_config subaru_preglobal_init(uint16_t param) {
   const uint16_t SUBARU_PG_PARAM_ENGINE_H6 = 256;
   safety_setup.subaru_pg_engine_h6 = GET_FLAG(param, SUBARU_PG_PARAM_ENGINE_H6);
 
+  const uint16_t SUBARU_PG_PARAM_LKAS_BUTTON = 1024;
+  const bool lkas_button = GET_FLAG(param, SUBARU_PG_PARAM_LKAS_BUTTON);
+
   safety_setup.subaru_longitudinal = false;
   safety_setup.subaru_ascent = false;
 #ifdef ALLOW_DEBUG
@@ -259,7 +311,11 @@ static safety_config subaru_preglobal_init(uint16_t param) {
 
   safety_config ret;
   if (safety_setup.subaru_longitudinal) {
-    ret = BUILD_SAFETY_CFG(subaru_preglobal_long_rx_checks, SUBARU_PG_LONG_TX_MSGS_LIST);
+    ret = lkas_button ? BUILD_SAFETY_CFG(subaru_preglobal_forester_long_rx_checks, SUBARU_PG_FORESTER_LONG_TX_MSGS_LIST) : \
+                        BUILD_SAFETY_CFG(subaru_preglobal_long_rx_checks, SUBARU_PG_LONG_TX_MSGS_LIST);
+  } else if (lkas_button) {
+    ret = safety_setup.subaru_stop_and_go ? BUILD_SAFETY_CFG(subaru_preglobal_forester_rx_checks, subaru_pg_forester_stop_and_go_tx_msgs) : \
+                                            BUILD_SAFETY_CFG(subaru_preglobal_forester_rx_checks, SUBARU_PG_FORESTER_TX_MSGS);
   } else {
     ret = safety_setup.subaru_stop_and_go ? BUILD_SAFETY_CFG(subaru_preglobal_rx_checks, subaru_pg_stop_and_go_tx_msgs) : \
                                             BUILD_SAFETY_CFG(subaru_preglobal_rx_checks, SUBARU_PG_TX_MSGS);
