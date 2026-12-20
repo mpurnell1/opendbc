@@ -371,6 +371,8 @@ typedef struct {
 
   // MADS, see sunnypilot/mads.h
   ButtonState mads_button_press;
+  bool subaru_pg_lkas_button_valid;
+  bool subaru_pg_lkas_button_last;
   MADSState m_mads_state;
   bool controls_allowed_lateral;
   bool heartbeat_engaged_mads;                 // MADS enabled, passed in heartbeat USB command

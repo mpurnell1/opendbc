@@ -242,6 +242,7 @@ class SubaruSafetyFlags(IntFlag):
   CAMERA_BRAKE = 128
   PREGLOBAL_ENGINE_H6 = 256
   TURBO_GAS = 512
+  PREGLOBAL_LKAS_BUTTON = 1024
 
 
 class SubaruFlags(IntFlag):
