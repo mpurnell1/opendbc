@@ -3,8 +3,8 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.carstate import CarState
-from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, LONG_TUNE, OUTBACK_H6_ENGINE_FW, OUTBACK_TURBO_ENGINE_FW_BYTES, CanBus, CarControllerParams, \
-                                      GLOBAL_ES_ADDR, SubaruFlags, SubaruSafetyFlags, long_tune
+from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, IMPREZA_2020_ENGINE_25_BYTE, LONG_TUNE, OUTBACK_H6_ENGINE_FW, OUTBACK_TURBO_ENGINE_FW_BYTES, \
+                                      CanBus, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, SubaruSafetyFlags, long_tune
 
 
 class CarInterface(CarInterfaceBase):
@@ -128,6 +128,9 @@ class CarInterface(CarInterfaceBase):
        any(fw.ecu == structs.CarParams.Ecu.engine and len(fw.fwVersion) >= 4 and fw.fwVersion[-4:-2] in OUTBACK_TURBO_ENGINE_FW_BYTES for fw in car_fw):
       ret.flags |= SubaruFlags.ENGINE_TURBO.value
       ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.TURBO_GAS.value
+    if candidate == CAR.SUBARU_IMPREZA_2020 and any(fw.ecu == structs.CarParams.Ecu.engine and len(fw.fwVersion) >= 2 and
+                                                    fw.fwVersion[1] == IMPREZA_2020_ENGINE_25_BYTE for fw in car_fw):
+      ret.flags |= SubaruFlags.ENGINE_25.value
     tune = long_tune(candidate, ret.flags)
     ret.longitudinalActuatorDelay = tune["LONGITUDINAL_ACTUATOR_DELAY"]
     ret.longitudinalTuning.kiBP = tune["KI_BP"]
