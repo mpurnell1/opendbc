@@ -675,6 +675,24 @@ class TestSubaruLongHold(unittest.TestCase):
     for key in set(forester) - measured:
       assert forester_2022[key] == forester[key], key
 
+  def test_outback_gen2_long_tables(self):
+    outback, forester = long_tune("SUBARU_OUTBACK"), long_tune("SUBARU_FORESTER")
+    measured = {"THROTTLE_HOLD_V", "RPM_HOLD_V", "THROTTLE_GAIN_V", "THROTTLE_DECEL_FLOOR_V", "THR_DECEL_V"}
+    for key in measured:
+      assert outback[key] != forester[key], key
+      assert len(outback[key]) == len(forester[key]), key
+    # Throttle finishes closing before hydraulic brake clears deadband at highway speed
+    for v_ego in (14.0, 20.0, 28.0):
+      hold = float(np.interp(v_ego, outback["THROTTLE_HOLD_BP"], outback["THROTTLE_HOLD_V"]))
+      floor_at = float(np.interp(v_ego, outback["THROTTLE_DECEL_FLOOR_BP"], outback["THROTTLE_DECEL_FLOOR_V"]))
+      decel = float(np.interp(v_ego, outback["THR_DECEL_BP"], outback["THR_DECEL_V"]))
+      for accel_ff in np.linspace(-1.2, -0.05, 50):
+        thr = max(CarControllerParams.THROTTLE_MIN, hold + accel_ff * (hold - CarControllerParams.THROTTLE_MIN) / floor_at)
+        closed = float(np.clip((hold - thr) / max(hold - CarControllerParams.THROTTLE_ENGINE_BRAKE, 1.0), 0.0, 1.0))
+        brake = float(np.interp(min(0.0, accel_ff - decel * closed), CarControllerParams.BRAKE_LOOKUP_BP, CarControllerParams.BRAKE_LOOKUP_V))
+        if brake >= outback["BRAKE_DEADBAND"]:
+          assert thr <= CarControllerParams.THROTTLE_MIN + 1.0, (v_ego, accel_ff, thr, brake)
+
   def test_pid_accel_limits(self):
     for car in LONG_TUNE:
       ci = self._interface(car, True)
