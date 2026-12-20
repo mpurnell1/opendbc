@@ -475,6 +475,13 @@ def preglobal_odd_parity(dat, parity_bit):
   return bytes(dat)
 
 
+def create_preglobal_es_dashstatus(packer, es_dashstatus_msg):
+  values = {s: es_dashstatus_msg[s] for s in es_dashstatus_msg}
+  values["Keep_Hands_On_Wheel"] = 0
+  values["LKAS_Button"] = 0
+  return packer.make_can_msg("ES_DashStatus", CanBus.main, values)
+
+
 def create_preglobal_es_status(packer, es_status_msg, long_active, braking, cruise_rpm):
   values = {
     "COUNTER": es_status_msg["COUNTER"],

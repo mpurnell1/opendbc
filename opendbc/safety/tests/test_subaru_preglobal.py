@@ -8,6 +8,7 @@ import numpy as np
 from opendbc.car.structs import CarParams
 from opendbc.car.subaru.values import SubaruSafetyFlags
 from opendbc.sunnypilot.car.subaru.values_ext import SubaruSafetyFlagsSP
+from opendbc.testing import parameterized
 import opendbc.safety.tests.common as common
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.safety.tests import test_subaru
@@ -29,8 +30,8 @@ class TestSubaruPreglobalSafety(common.CarSafetyTest, common.DriverTorqueSteerin
 
   MAX_RT_DELTA = 940
 
-  DRIVER_TORQUE_ALLOWANCE = 75
-  DRIVER_TORQUE_FACTOR = 10
+  DRIVER_TORQUE_ALLOWANCE = 60
+  DRIVER_TORQUE_FACTOR = 50
 
   def _torque_driver_msg(self, torque):
     values = {"Steer_Torque_Sensor": torque}
@@ -299,6 +300,63 @@ class TestSubaruPreglobalOutbackH6LongitudinalSafety(TestSubaruPreglobalOutback2
   MAX_GAS_BP = [3., 8., 15.5]
   MAX_GAS_V = [2618., 4090., 4590.]
   MAX_GAS_CAP = None
+
+
+class _ForesterLkasButtonMixin:
+  DBC = "subaru_forester_2017_generated"
+
+  def _lkas_button_msg(self, enabled):
+    return self.packer.make_can_msg_safety("ES_DashStatus", 2, {"LKAS_Button": enabled})
+
+  def setUp(self):
+    super().setUp()
+    rx = super()._rx
+
+    def _rx(msg):
+      if getattr(self, "_seed_lkas_latch", False) and msg.addr == 0x163 and (msg.data[4] & 0x40):
+        rx(self._lkas_button_msg(False))
+      return rx(msg)
+
+    self._rx = _rx
+
+  @parameterized("engage_method", ["mads_button", "acc_main_on"])
+  def test_engage_with_brake_pressed(self, engage_method):
+    self._seed_lkas_latch = engage_method == "mads_button"
+    try:
+      super().test_engage_with_brake_pressed.__wrapped__(self, engage_method)
+    finally:
+      self._seed_lkas_latch = False
+
+  def test_lkas_button_either_edge(self):
+    for start, end in ((0, 1), (1, 0)):
+      with self.subTest(start=start, end=end):
+        self.safety.set_safety_hooks(CarParams.SafetyModel.subaruPreglobal, self.SAFETY_PARAM)
+        self.safety.init_tests()
+        self.safety.set_mads_params(True, False, False)
+        self.safety.set_controls_allowed_lateral(False)
+        self._rx(self._lkas_button_msg(start))
+        self.assertFalse(self.safety.get_controls_allowed_lateral())
+        self._rx(self._lkas_button_msg(end))
+        self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+
+class TestSubaruPreglobalForesterLkasButtonSafety(_ForesterLkasButtonMixin, TestSubaruPreglobalSafety):
+  SAFETY_PARAM = SubaruSafetyFlags.PREGLOBAL_REVERSED_DRIVER_TORQUE | SubaruSafetyFlags.PREGLOBAL_LKAS_BUTTON
+  TX_MSGS = TestSubaruPreglobalSafety.TX_MSGS + [[0x163, 0]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x164, 0x161, 0x163)}
+  FWD_BLACKLISTED_ADDRS = {2: [0x161, 0x164, 0x163]}
+
+
+class TestSubaruPreglobalForesterStopAndGoSafety(TestSubaruPreglobalForesterLkasButtonSafety):
+  _safety_param_sp = SubaruSafetyFlagsSP.STOP_AND_GO
+  TX_MSGS = TestSubaruPreglobalForesterLkasButtonSafety.TX_MSGS + [[0x140, 2], [0xD1, 2]]
+
+
+class TestSubaruPreglobalForesterLongitudinalSafety(_ForesterLkasButtonMixin, TestSubaruPreglobalLongitudinalSafety):
+  SAFETY_PARAM = TestSubaruPreglobalLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.PREGLOBAL_LKAS_BUTTON
+  TX_MSGS = TestSubaruPreglobalLongitudinalSafety.TX_MSGS + [[0x163, 0]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x164, 0x161, 0x163, 0x160, 0x162), 2: (0xD3, 0x140)}
+  FWD_BLACKLISTED_ADDRS = {2: [0x160, 0x161, 0x162, 0x163, 0x164], 0: [0xD3, 0x140]}
 
 
 if __name__ == "__main__":
