@@ -9,7 +9,7 @@ from opendbc.car.lateral import (apply_driver_steer_torque_limits, apply_steer_a
                                common_fault_avoidance, get_max_angle_delta_vm)
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
-from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, CanBus, CarControllerParams, SubaruFlags
+from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, CanBus, CarControllerParams, SubaruFlags, subaru_bus_config
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
@@ -93,6 +93,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
     self.crawl_floor = 0.0
 
     self.p = CarControllerParams(CP)
+    self.bus_cfg = subaru_bus_config(CP.flags)
     self.steer_angles = deque(maxlen=round(STEER_ANGLE_CHANGE_WINDOW / (DT_CTRL * self.p.STEER_STEP)))
     self.packer = CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
@@ -139,7 +140,8 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
       else:
         self.angle_filter.x = actuators.steeringAngleDeg
 
-    if (self.frame % self.p.STEER_STEP) == 0 and not (self.CP.flags & SubaruFlags.SWAPPED_HARNESS):
+    bus_cfg = self.bus_cfg
+    if (self.frame % self.p.STEER_STEP) == 0 and bus_cfg.op_steering:
       if self.CP.flags & SubaruFlags.LKAS_ANGLE:
         # Panda resets its reference to its newest angle sample on inactive frames sent before it sees the
         # ES_Status engage edge, which may be newer than CarState. Send one more inactive frame after engaging,
@@ -397,7 +399,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
           self.throttle_last = cruise_throttle
 
     else:
-      if self.frame % 10 == 0 and not (self.CP.flags & SubaruFlags.SWAPPED_HARNESS):
+      if self.frame % 10 == 0 and bus_cfg.op_steering:
         can_sends.append(subarucan.create_es_dashstatus(self.packer, self.frame // 10, CS.es_dashstatus_msg,
                                                         CC.enabled, self.CP.openpilotLongitudinalControl, CC.longActive,
                                                         lead_visible, hud_control.leadDistanceBars,
@@ -413,17 +415,23 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
         if self.CP.flags & SubaruFlags.SEND_INFOTAINMENT:
           can_sends.append(subarucan.create_es_infotainment(self.packer, self.frame // 10, CS.es_infotainment_msg, hud_control.visualAlert))
 
-      # gen2 moves the cruise messages to the alt bus, which is also where carstate reads them
-      # back (carstate.py, cp_es_distance / cp_es_brake). The panda only permits them there for
-      # gen2, so sending on main would have every longitudinal frame rejected.
-      bus = CanBus.alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else CanBus.main
+      bus = bus_cfg.pt_can
 
       if self.CP.openpilotLongitudinalControl:
+        dual_panda = bool(self.CP.flags & SubaruFlags.DUAL_PANDA)
+        camera_brake = bool(self.CP.flags & SubaruFlags.CAMERA_BRAKE)
+        if dual_panda and self.frame % 5 == 0:
+          disable_stock_aeb = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.DISABLE_STOCK_AEB)
+          collision_warning = bool(CS.out.stockFcw or CS.es_lkas_state_msg["LKAS_Alert"] == 5 or
+                                   CS.es_lkas_state_msg["LKAS_Alert_Msg"] == 6)
+          can_sends.append(subarucan.create_bridge_heartbeat(
+            self.packer, self.frame // 5, not CS.bridge_hb_timeout_fault, camera_brake, disable_stock_aeb,
+            CC.longActive, collision_warning, 0 if camera_brake else self.brake_last))
         # The camera's ES_Brake and its authenticated copy go to the car as they are on a CAMERA_BRAKE car, and the whole
         # burst shares one counter, so openpilot's frames answer each of the camera's, once, on its counter
-        camera_brake = bool(self.CP.flags & SubaruFlags.CAMERA_BRAKE)
         counter = int(CS.es_distance_msg["COUNTER"]) if camera_brake else self.frame // 5
-        if counter != self.camera_counter_sent if camera_brake else self.frame % 5 == 0:
+        send_long = not dual_panda or (CS.bridge_relay_open and not self.stock_aeb and not CS.bridge_aeb_latched)
+        if send_long and (counter != self.camera_counter_sent if camera_brake else self.frame % 5 == 0):
           self.camera_counter_sent = counter
           can_sends.append(subarucan.create_es_status(self.packer, counter, CS.es_status_msg, bus,
                                                       self.CP.openpilotLongitudinalControl, CC.longActive, cruise_rpm))

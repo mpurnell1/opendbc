@@ -17,7 +17,7 @@ from opendbc.car.ford.values import FordFlags
 from opendbc.car.gm.values import GMFlags
 from opendbc.car.honda.values import HondaFlags
 from opendbc.car.hyundai.values import HyundaiFlags
-from opendbc.car.subaru.values import SubaruFlags
+from opendbc.car.subaru.values import SubaruFlags, subaru_bus_config
 from opendbc.car.toyota.values import ToyotaFlags, ToyotaSafetyFlags
 from opendbc.car.volkswagen.values import VolkswagenFlags
 from opendbc.sunnypilot.car.hyundai.enable_radar_tracks import enable_radar_tracks as hyundai_enable_radar_tracks
@@ -181,12 +181,12 @@ def _initialize_stop_and_go(CP: structs.CarParams, CP_SP: structs.CarParamsSP, p
     if stop_and_go or stop_and_go_manual_parking_brake:
       CP_SP.safetyParam |= SubaruSafetyFlagsSP.STOP_AND_GO
 
-    # The camera faults about half a second after the car's brake echo or cruise throttle stops
-    # matching its own ACC command, taking PCB and LDW with it; under openpilot longitudinal it gets
-    # copies carrying the response its command expects (see camera_copies.py)
-    if CP.openpilotLongitudinalControl and not CP.flags & SubaruFlags.PREGLOBAL:
-      CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
-      CP_SP.safetyParam |= SubaruSafetyFlagsSP.CAMERA_ECHO
+  # The camera faults about half a second after the car's brake echo or cruise throttle stops
+  # matching its own ACC command, taking PCB and LDW with it; under openpilot longitudinal it gets
+  # copies carrying the response its command expects (see camera_copies.py)
+  if CP.brand == 'subaru' and CP.openpilotLongitudinalControl and subaru_bus_config(CP.flags).camera_echo:
+    CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
+    CP_SP.safetyParam |= SubaruSafetyFlagsSP.CAMERA_ECHO
 
 
 def _initialize_toyota(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params_dict: dict[str, str]) -> None:

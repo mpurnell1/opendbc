@@ -508,10 +508,14 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     return interfaces[car](CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
   def test_gen2_long_no_steering(self):
-    for car, safety_param in (("SUBARU_OUTBACK", SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS),
-                              ("SUBARU_CROSSTREK_2025", SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE)):
+    cases = (
+      ("SUBARU_OUTBACK", SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS),
+      ("SUBARU_CROSSTREK_2025", SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE),
+    )
+    for car, safety_param in cases:
       ci, _ = self._interface(car)
-      assert ci.CP.flags & SubaruFlags.SWAPPED_HARNESS and ci.CP.openpilotLongitudinalControl, car
+      assert ci.CP.flags & SubaruFlags.GLOBAL_GEN2 and ci.CP.flags & SubaruFlags.SWAPPED_HARNESS and ci.CP.openpilotLongitudinalControl, car
+      assert not (ci.CP.flags & SubaruFlags.DISABLE_EYESIGHT), car
       assert ci.CP.safetyConfigs[0].safetyParam == safety_param, car
       CC = structs.CarControl(enabled=True, latActive=True, longActive=True).as_reader()
       sent = set()
@@ -1367,3 +1371,107 @@ class TestSubaruForesterLkasButton(unittest.TestCase):
         self.assertEqual(step(300, 1 - initial), [(ButtonType.lkas, True)])
         self.assertEqual(step(400, 1 - initial), [])
         self.assertEqual(step(500, initial), [(ButtonType.lkas, True)])
+
+
+class TestSubaruDualPanda(unittest.TestCase):
+  def _build(self, platform, alt_ids, alpha_long=True):
+    from opendbc.sunnypilot.car.interfaces import setup_interfaces
+    CarInterface = interfaces[platform]
+    fingerprints = {i: {} for i in range(7)}
+    fingerprints[1] = dict.fromkeys(alt_ids, 8)
+    CP = CarInterface.get_params(platform, fingerprints, [], alpha_long=alpha_long, is_release=False, docs=False)
+    CP_SP = CarInterface.get_params_sp(CP, platform, fingerprints, [], alpha_long=alpha_long, is_release_sp=False, docs=False)
+    setup_interfaces(CarInterface, CP, CP_SP)
+    return CP, CP_SP, CarInterface(CP, CP_SP), CANPacker(DBC[platform][Bus.pt])
+
+  def test_fingerprint_flags(self):
+    CP_stock, _, _, _ = self._build(CAR.SUBARU_OUTBACK, [])
+    self.assertFalse(CP_stock.alphaLongitudinalAvailable)
+    self.assertFalse(CP_stock.flags & SubaruFlags.DUAL_PANDA)
+
+    CP_b, CP_SP_b, _, _ = self._build(CAR.SUBARU_OUTBACK, [0x22F])
+    self.assertTrue(CP_b.alphaLongitudinalAvailable)
+    self.assertTrue(CP_b.flags & SubaruFlags.GLOBAL_GEN2)
+    self.assertTrue(CP_b.flags & SubaruFlags.DUAL_PANDA)
+    self.assertFalse(CP_b.flags & SubaruFlags.DISABLE_EYESIGHT)
+    self.assertFalse(CP_b.flags & SubaruFlags.CAMERA_BRAKE)
+    self.assertTrue(CP_SP_b.flags & SubaruFlagsSP.CAMERA_ECHO)
+    self.assertTrue(CP_b.safetyConfigs[0].safetyParam & SubaruSafetyFlags.DUAL_PANDA)
+
+    CP_d, CP_SP_d, _, _ = self._build(CAR.SUBARU_CROSSTREK_2025, [0x22F, 0x22B])
+    self.assertTrue(CP_d.alphaLongitudinalAvailable)
+    self.assertTrue(CP_d.flags & SubaruFlags.GLOBAL_GEN2)
+    self.assertTrue(CP_d.flags & SubaruFlags.DUAL_PANDA)
+    self.assertFalse(CP_d.flags & SubaruFlags.DISABLE_EYESIGHT)
+    self.assertTrue(CP_d.flags & SubaruFlags.CAMERA_BRAKE)
+    self.assertTrue(CP_SP_d.flags & SubaruFlagsSP.CAMERA_ECHO)
+
+    # Fw_Build is parsed even when alpha_long is disabled so offroad update reminders still work
+    _, _, ci_off, packer_off = self._build(CAR.SUBARU_OUTBACK, [0x22F], alpha_long=False)
+    for cnt in (0, 1):
+      ci_off.update([(cnt, [CanData(*packer_off.make_can_msg("ES_Bridge_Status", 1, {"Fw_Ver": 1, "Fw_Build": 0x4321, "COUNTER": cnt}))])])
+    self.assertEqual(ci_off.CS.bridge_fw_build, 0x4321)
+
+  def test_bcar_steering_and_longitudinal(self):
+    _, _, ci, packer = self._build(CAR.SUBARU_OUTBACK, [0x22F])
+    CC = structs.CarControl(enabled=True, latActive=True, longActive=True).as_reader()
+    CC_SP = structs.CarControlSP()
+
+    def make_frames(relay_open, aeb_latched=0, cnt=1):
+      return [
+        CanData(*packer.make_can_msg("Throttle", 0, {"Throttle_Pedal": 0, "COUNTER": cnt})),
+        CanData(*packer.make_can_msg("Brake_Status", 1, {"Brake": 0, "COUNTER": cnt})),
+        CanData(*packer.make_can_msg("ES_Bridge_Cam_Brake", 1, {"Brake_Pressure": 0, "COUNTER": cnt})),
+        CanData(*packer.make_can_msg("ES_Bridge_Cam_Distance", 1, {"Cruise_Throttle": 1818, "COUNTER": cnt})),
+        CanData(*packer.make_can_msg("ES_Bridge_Cam_Status", 1, {"Cruise_RPM": 1000, "COUNTER": cnt})),
+        CanData(*packer.make_can_msg("ES_Bridge_Status", 1, {"Fw_Ver": 1, "Fw_Build": 0x1234, "Relay_Open": relay_open,
+                                                             "AEB_Latched": aeb_latched, "COUNTER": cnt})),
+      ]
+
+    ci.update([(0, make_frames(0, cnt=0))])
+    ci.update([(1, make_frames(0, cnt=1))])
+    self.assertEqual(ci.CS.bridge_fw_build, 0x1234)
+    _, sends_passive = ci.apply(CC, CC_SP, 0)
+    passive_addrs = {(a, b) for a, _, b in sends_passive}
+    self.assertTrue((0x22E, 1) in passive_addrs)
+    self.assertTrue((0x122, 0) in passive_addrs)
+    self.assertFalse((0x220, 1) in passive_addrs)
+    self.assertFalse((0x221, 1) in passive_addrs)
+
+    ci.update([(2, make_frames(1, cnt=2))])
+    for _ in range(5):
+      _, sends_active = ci.apply(CC, CC_SP, 0)
+      active_addrs = {(a, b) for a, _, b in sends_active}
+      if (0x220, 1) in active_addrs:
+        break
+    self.assertTrue({(0x220, 1), (0x221, 1), (0x222, 1), (0x22E, 1), (0x227, 1)}.issubset(active_addrs))
+
+    ci.update([(3, make_frames(1, aeb_latched=1, cnt=3))])
+    for _ in range(5):
+      _, sends_aeb = ci.apply(CC, CC_SP, 0)
+      aeb_addrs = {(a, b) for a, _, b in sends_aeb}
+      if (0x22E, 1) in aeb_addrs:
+        self.assertFalse((0x220, 1) in aeb_addrs)
+        self.assertFalse((0x221, 1) in aeb_addrs)
+
+  def test_dcar_angle_and_gas_only(self):
+    _, _, ci, packer = self._build(CAR.SUBARU_CROSSTREK_2025, [0x22F, 0x22B])
+    CC = structs.CarControl(enabled=True, latActive=True, longActive=True).as_reader()
+    CC_SP = structs.CarControlSP()
+    frames = [
+      CanData(*packer.make_can_msg("Throttle", 0, {"Throttle_Pedal": 0, "COUNTER": 1})),
+      CanData(*packer.make_can_msg("Brake_Status", 1, {"Brake": 0, "COUNTER": 1})),
+      CanData(*packer.make_can_msg("ES_Brake", 1, {"Brake_Pressure": 0, "COUNTER": 1})),
+      CanData(*packer.make_can_msg("ES_Bridge_Cam_Distance", 1, {"Cruise_Throttle": 1818, "COUNTER": 1})),
+      CanData(*packer.make_can_msg("ES_Bridge_Cam_Distance_2", 1, {"Cruise_Throttle": 1818, "COUNTER": 1})),
+      CanData(*packer.make_can_msg("ES_Bridge_Cam_Status", 1, {"Cruise_RPM": 1000, "COUNTER": 1})),
+      CanData(*packer.make_can_msg("ES_Bridge_Status", 1, {"Fw_Ver": 1, "Relay_Open": 1, "Camera_Brake": 1, "COUNTER": 1})),
+    ]
+    ci.update([(0, frames)])
+    ci.update([(1, frames)])
+    _, sends = ci.apply(CC, CC_SP, 0)
+    addrs = {(a, b) for a, _, b in sends}
+    self.assertTrue({(0x124, 0), (0x221, 1), (0x22C, 1), (0x222, 1), (0x22E, 1), (0x226, 1), (0x227, 1)}.issubset(addrs))
+    self.assertFalse((0x220, 1) in addrs)
+    hb = [d for a, d, b in sends if (a, b) == (0x22E, 1)][0]
+    self.assertTrue(hb[2] & (1 << 1))  # Camera_Brake bit set
