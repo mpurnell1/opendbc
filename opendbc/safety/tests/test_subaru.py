@@ -879,6 +879,10 @@ class TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety(TestSubaruGen2SwappedH
   FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_Distance, SubaruMsg.ES_Distance_2, SubaruMsg.ES_Status]}
 
 
+class TestSubaruGen2DualPandaStockLongitudinalSafety(TestSubaruGen2TorqueStockLongitudinalSafety):
+  SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.DUAL_PANDA
+
+
 class TestSubaruGen2DualPandaTorqueSafety(TestSubaruLongitudinalSafetyBase, TestSubaruGen2TorqueSafetyBase):
   SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.DUAL_PANDA
   TX_MSGS = dual_panda_tx_msgs()
@@ -941,6 +945,11 @@ class TestSubaruGen2DualPandaTorqueSafety(TestSubaruLongitudinalSafetyBase, Test
     if self.SAFETY_PARAM & SubaruSafetyFlags.CAMERA_BRAKE:
       self.assertTrue(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
     else:
+      self.assertFalse(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
+      self.setUp()
+      self.safety.set_alternative_experience(1)
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._rx(self._bridge_status_msg(aeb_latched=1)))
       self.assertFalse(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
       self.setUp()
       self.safety.set_alternative_experience(common.ALTERNATIVE_EXPERIENCE.DISABLE_STOCK_AEB)
