@@ -13,6 +13,26 @@ void subaru_common_init(void) {
   safety_setup.subaru_stop_and_go = GET_FLAG(safety_setup.current_safety_param_sp, SUBARU_PARAM_SP_STOP_AND_GO);
 }
 
+static bool subaru_seen_throttle_pedal(uint8_t pedal) {
+  bool seen = false;
+  for (uint8_t i = 0U; i < SUBARU_PEDAL_HISTORY_LEN; i++) {
+    if (safety.subaru_throttle_pedal[i] == pedal) {
+      seen = true;
+    }
+  }
+  return seen;
+}
+
+static bool subaru_seen_brake_pedal(bool pressed) {
+  bool seen = false;
+  for (uint8_t i = 0U; i < SUBARU_PEDAL_HISTORY_LEN; i++) {
+    if (safety.subaru_brake_pedal[i] == pressed) {
+      seen = true;
+    }
+  }
+  return seen;
+}
+
 /*
 bool subaru_common_stop_and_go_throttle_check(const int throttle_pedal) {
   bool violation = throttle_pedal != 5U || !safety.controls_allowed || safety.vehicle_moving;
