@@ -10,7 +10,7 @@ from enum import StrEnum
 
 from opendbc.car import Bus, structs, DT_CTRL
 from opendbc.car.can_definitions import CanData
-from opendbc.car.subaru.values import SubaruFlags
+from opendbc.car.subaru.values import SubaruFlags, subaru_bus_config
 
 from opendbc.sunnypilot.car.subaru import subarucan_ext
 from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP
@@ -113,6 +113,7 @@ class SnGCarState:
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
     self.CP = CP
     self.CP_SP = CP_SP
+    self._sng_pt_bus = subaru_bus_config(CP.flags).pt_bus
 
     self.brake_pedal_msg: dict[str, float] = {}
     self.throttle_msg: dict[str, float] = {}
@@ -126,7 +127,8 @@ class SnGCarState:
     # rides the main bus; the parser adds a message on first read and stays invalid until one arrives,
     # so gen2 (alt bus) and pre-global (no such message) must never ask for it here
     if self.CP.openpilotLongitudinalControl and not self.CP.flags & SubaruFlags.PREGLOBAL:
-      self.brake_status_msg = copy.copy(cp.vl["Brake_Status"])
+      cp_brakes = can_parsers[self._sng_pt_bus]
+      self.brake_status_msg = copy.copy(cp_brakes.vl["Brake_Status"])
 
     if not self.CP.flags & SubaruFlags.HYBRID:
       self.throttle_msg = copy.copy(cp.vl["Throttle"])

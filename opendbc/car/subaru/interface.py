@@ -4,7 +4,7 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.carstate import CarState
 from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, IMPREZA_2020_ENGINE_25_BYTE, LONG_TUNE, OUTBACK_H6_ENGINE_FW, OUTBACK_TURBO_ENGINE_FW_BYTES, \
-                                      CanBus, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, SubaruSafetyFlags, long_tune
+                                      CanBus, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, SubaruSafetyFlags, long_tune, subaru_bus_config
 
 
 class CarInterface(CarInterfaceBase):
@@ -16,12 +16,17 @@ class CarInterface(CarInterfaceBase):
     ret.brand = "subaru"
     ret.radarUnavailable = True
 
-    # Steering_Torque is only on the steering bus. With the pairs swapped the powertrain bus is laid out as gen1's main bus,
-    # so the car takes gen1's paths, with the steering bus's messages read from the tap.
+    # Steering_Torque (0x119) is only on the steering bus; on a swapped gen2 harness it moves to alt.
+    # On a dual-panda gen2 setup steering stays on main and the inline bridge beacons 0x22F on alt.
     if ret.flags & SubaruFlags.GLOBAL_GEN2 and 0x119 in fingerprint[CanBus.alt] and 0x119 not in fingerprint[CanBus.main]:
-      ret.flags = (ret.flags & ~SubaruFlags.GLOBAL_GEN2.value) | SubaruFlags.SWAPPED_HARNESS.value
+      ret.flags |= SubaruFlags.SWAPPED_HARNESS.value
       if 0x22b in fingerprint[CanBus.camera]:
         ret.flags |= SubaruFlags.CAMERA_BRAKE.value
+    elif ret.flags & SubaruFlags.GLOBAL_GEN2 and 0x22f in fingerprint[CanBus.alt]:
+      ret.flags |= SubaruFlags.DUAL_PANDA.value
+      if 0x22b in fingerprint[CanBus.alt]:
+        ret.flags |= SubaruFlags.CAMERA_BRAKE.value
+    bus_cfg = subaru_bus_config(ret.flags)
     # for HYBRID CARS to be upstreamed, we need:
     # - replacement for ES_Distance so we can cancel the cruise control
     # - to find the Cruise_Activated bit from the car
@@ -40,7 +45,7 @@ class CarInterface(CarInterfaceBase):
         ret.flags |= SubaruFlags.HAS_BSM.value
       ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.subaruPreglobal)]
     else:
-      if 0x228 in fingerprint[CanBus.alt if ret.flags & SubaruFlags.SWAPPED_HARNESS else CanBus.main]:
+      if 0x228 in fingerprint[bus_cfg.steer_can]:
         ret.flags |= SubaruFlags.HAS_BSM.value
       ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.subaru)]
       if ret.flags & SubaruFlags.GLOBAL_GEN2:
@@ -53,9 +58,11 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.SWAPPED_HARNESS.value
       if ret.flags & SubaruFlags.CAMERA_BRAKE:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.CAMERA_BRAKE.value
+      if ret.flags & SubaruFlags.DUAL_PANDA:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.DUAL_PANDA.value
 
     # the camera steers a swapped-harness car, so openpilot's steering is never saturated
-    ret.steerLimitTimer = float('inf') if ret.flags & SubaruFlags.SWAPPED_HARNESS else 0.4
+    ret.steerLimitTimer = 0.4 if bus_cfg.op_steering else float('inf')
     ret.steerActuatorDelay = 0.1
 
     if not (ret.flags & SubaruFlags.LKAS_ANGLE):
@@ -120,8 +127,7 @@ class CarInterface(CarInterfaceBase):
     else:
       raise ValueError(f"unknown car: {candidate}")
 
-    # SWAPPED_HARNESS clears GLOBAL_GEN2 above, so a swapped gen2 car enables alpha long only when it has a LONG_TUNE entry
-    ret.alphaLongitudinalAvailable = candidate in LONG_TUNE and not (ret.flags & SubaruFlags.GLOBAL_GEN2)
+    ret.alphaLongitudinalAvailable = candidate in LONG_TUNE and bus_cfg.op_long_capable
     # Per model, alongside the controller's own tables; see LONG_TUNE in values.py.
     if candidate in (CAR.SUBARU_OUTBACK_PREGLOBAL, CAR.SUBARU_OUTBACK_PREGLOBAL_2018) and \
        any(fw.ecu == structs.CarParams.Ecu.engine and fw.fwVersion in OUTBACK_H6_ENGINE_FW for fw in car_fw):
@@ -141,7 +147,7 @@ class CarInterface(CarInterfaceBase):
     ret.stopAccel = tune["STOP_ACCEL"]
     ret.openpilotLongitudinalControl = alpha_long and ret.alphaLongitudinalAvailable
 
-    if ret.flags & SubaruFlags.GLOBAL_GEN2 and ret.openpilotLongitudinalControl:
+    if bus_cfg.disable_eyesight and ret.openpilotLongitudinalControl:
       ret.flags |= SubaruFlags.DISABLE_EYESIGHT.value
 
     if ret.openpilotLongitudinalControl:

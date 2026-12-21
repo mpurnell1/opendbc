@@ -250,6 +250,21 @@ def create_es_dashstatus(packer, frame, dashstatus_msg, enabled, long_enabled, l
   return packer.make_can_msg("ES_DashStatus", CanBus.main, values)
 
 
+def create_bridge_heartbeat(packer, frame, engage_relay, camera_brake, disable_stock_aeb,
+                            controls_allowed, collision_warning, op_brake_pressure):
+  values = {
+    "COUNTER": frame % 0x10,
+    "Proto_Ver": 1,
+    "Engage_Relay": int(engage_relay),
+    "Camera_Brake": int(camera_brake),
+    "Disable_Stock_AEB": int(disable_stock_aeb),
+    "Controls_Allowed": int(controls_allowed),
+    "LKAS_Collision_Warning": int(collision_warning),
+    "OP_Brake_Pressure": int(op_brake_pressure),
+  }
+  return packer.make_can_msg("ES_Bridge_Heartbeat", CanBus.alt, values)
+
+
 def create_es_brake(packer, frame, es_brake_msg, bus, long_enabled, long_active, brake_value, brake_lamp):
   values = {s: es_brake_msg[s] for s in [
     "CHECKSUM",

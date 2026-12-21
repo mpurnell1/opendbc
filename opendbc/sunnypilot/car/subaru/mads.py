@@ -6,9 +6,9 @@ See the LICENSE.md file in the root directory for more details.
 """
 
 from enum import StrEnum
-from opendbc.car import Bus, structs
+from opendbc.car import structs
 
-from opendbc.car.subaru.values import SubaruFlags
+from opendbc.car.subaru.values import SubaruFlags, subaru_bus_config
 from opendbc.sunnypilot.mads_base import MadsCarStateBase
 from opendbc.can.parser import CANParser
 
@@ -19,6 +19,7 @@ class MadsCarState(MadsCarStateBase):
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
     super().__init__(CP, CP_SP)
     self._preglobal_lkas_latched: int | None = None
+    self._mads_dash_bus = subaru_bus_config(CP.flags).dash_bus
 
   @staticmethod
   def create_lkas_button_events(cur_btn: int, prev_btn: int,
@@ -40,8 +41,7 @@ class MadsCarState(MadsCarStateBase):
     return events
 
   def update_mads(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
-    # the camera's ES_LKAS_State is on the tapped steering bus of a swapped harness
-    cp_cam = can_parsers[Bus.alt if self.CP.flags & SubaruFlags.SWAPPED_HARNESS else Bus.cam]
+    cp_cam = can_parsers[self._mads_dash_bus]
 
     self.prev_lkas_button = self.lkas_button
     if self.CP.flags & SubaruFlags.PREGLOBAL:

@@ -257,6 +257,7 @@ class SubaruSafetyFlags(IntFlag):
   PREGLOBAL_ENGINE_H6 = 256
   TURBO_GAS = 512
   PREGLOBAL_LKAS_BUTTON = 1024
+  DUAL_PANDA = 2048
 
 
 class SubaruFlags(IntFlag):
@@ -275,6 +276,7 @@ class SubaruFlags(IntFlag):
   # The FA24F 2.4L turbo engine on Outback/Legacy XT, from engine firmware bytes 2c a0 / 2c a2
   ENGINE_TURBO = 2048
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
+  DUAL_PANDA = 8192  # inline bridge panda on powertrain bus (0x22F on alt bus)
 
   # Static flags
   GLOBAL_GEN2 = 4
@@ -296,6 +298,47 @@ class CanBus:
   main = 0
   alt = 1
   camera = 2
+
+
+@dataclass(frozen=True)
+class SubaruBusConfig:
+  pt_bus: Bus
+  pt_can: int
+  es_cam_bus: Bus
+  es_distance_bus: Bus
+  steer_bus: Bus
+  steer_can: int
+  dash_bus: Bus
+  op_steering: bool
+  op_long_capable: bool
+  camera_echo: bool
+  disable_eyesight: bool
+
+
+def subaru_bus_config(flags: int) -> SubaruBusConfig:
+  gen2 = bool(flags & SubaruFlags.GLOBAL_GEN2)
+  swapped = bool(flags & SubaruFlags.SWAPPED_HARNESS)
+  dual_panda = bool(flags & SubaruFlags.DUAL_PANDA)
+  hybrid = bool(flags & SubaruFlags.HYBRID)
+  preglobal = bool(flags & SubaruFlags.PREGLOBAL)
+
+  # Gen2 stock and dual-panda keep powertrain on alt and steering on main;
+  # swapped-harness swaps those CAN pairs so powertrain crosses the relay on main.
+  pt_on_alt = gen2 and not swapped
+  op_long_capable = (not gen2) or swapped or dual_panda
+  return SubaruBusConfig(
+    pt_bus=Bus.alt if pt_on_alt else Bus.pt,
+    pt_can=CanBus.alt if pt_on_alt else CanBus.main,
+    es_cam_bus=Bus.alt if pt_on_alt else Bus.cam,
+    es_distance_bus=Bus.alt if (pt_on_alt or hybrid) else Bus.cam,
+    steer_bus=Bus.alt if swapped else Bus.pt,
+    steer_can=CanBus.alt if swapped else CanBus.main,
+    dash_bus=Bus.alt if swapped else Bus.cam,
+    op_steering=not swapped,
+    op_long_capable=op_long_capable,
+    camera_echo=op_long_capable and not (preglobal or hybrid),
+    disable_eyesight=gen2 and not swapped and not dual_panda,
+  )
 
 
 class Footnote(Enum):

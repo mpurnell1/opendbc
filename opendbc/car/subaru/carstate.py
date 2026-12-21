@@ -3,7 +3,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.subaru.values import DBC, CanBus, SubaruFlags
+from opendbc.car.subaru.values import DBC, CanBus, SubaruFlags, subaru_bus_config
 from opendbc.car import CanSignalRateCalculator
 
 from opendbc.sunnypilot.car.subaru.mads import MadsCarState
@@ -33,17 +33,25 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     can_define = CANDefine(DBC[CP.carFingerprint][Bus.pt])
     self.shifter_values = can_define.dv["Transmission"]["Gear"]
 
+    self.bus_cfg = subaru_bus_config(CP.flags)
     self.angle_rate_calulator = CanSignalRateCalculator(50)
     self.high_angle_cut = False
     self.relay_msgs = {}
+    self.bridge_relay_open = False
+    self.bridge_aeb_latched = False
+    self.bridge_hb_timeout_fault = False
+    self.bridge_fw_build = 0
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
     cp_cam = can_parsers[Bus.cam]
     cp_alt = can_parsers[Bus.alt]
-    # the steering bus and the camera's dash messages on it are the tap on a swapped harness
-    cp_steer = cp_alt if self.CP.flags & SubaruFlags.SWAPPED_HARNESS else cp
-    cp_dash = cp_alt if self.CP.flags & SubaruFlags.SWAPPED_HARNESS else cp_cam
+    bus_cfg = self.bus_cfg
+    cp_steer = can_parsers[bus_cfg.steer_bus]
+    cp_dash = can_parsers[bus_cfg.dash_bus]
+    cp_pt = can_parsers[bus_cfg.pt_bus]
+    cp_es_brake = can_parsers[bus_cfg.es_cam_bus]
+    cp_es_distance = can_parsers[bus_cfg.es_distance_bus]
     ret = structs.CarState()
     ret_sp = structs.CarStateSP()
 
@@ -54,12 +62,24 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
       ret.brakePressed = cp.vl["Brake_Pedal"]["Brake_Pedal"] > 0
     else:
       self.brake_lights = bool(cp.vl["Brake_Pedal"]["Brake_Lights"])
-      cp_brakes = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp
-      ret.brakePressed = cp_brakes.vl["Brake_Status"]["Brake"] == 1
+      ret.brakePressed = cp_pt.vl["Brake_Status"]["Brake"] == 1
 
-    cp_es_distance = cp_alt if self.CP.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID) else cp_cam
+    dual_panda = bool(self.CP.flags & SubaruFlags.DUAL_PANDA)
+    dual_panda_long = dual_panda and self.CP.openpilotLongitudinalControl
+    camera_brake = bool(self.CP.flags & SubaruFlags.CAMERA_BRAKE)
+    es_brake_name = "ES_Bridge_Cam_Brake" if (dual_panda_long and not camera_brake) else "ES_Brake"
+    es_distance_name = "ES_Bridge_Cam_Distance" if dual_panda_long else "ES_Distance"
+    es_status_name = "ES_Bridge_Cam_Status" if dual_panda_long else "ES_Status"
+    es_distance_2_name = "ES_Bridge_Cam_Distance_2" if dual_panda_long else "ES_Distance_2"
+    if dual_panda:
+      bridge_status = cp_alt.vl["ES_Bridge_Status"]
+      self.bridge_relay_open = bridge_status["Relay_Open"] == 1
+      self.bridge_aeb_latched = bridge_status["AEB_Latched"] == 1
+      self.bridge_hb_timeout_fault = bridge_status["HB_Timeout_Fault"] == 1
+      self.bridge_fw_build = int(bridge_status["Fw_Build"])
+
     if not (self.CP.flags & SubaruFlags.HYBRID):
-      eyesight_fault = bool(cp_es_distance.vl["ES_Distance"]["Cruise_Fault"])
+      eyesight_fault = bool(cp_es_distance.vl[es_distance_name]["Cruise_Fault"])
 
       # if openpilot is controlling long, an eyesight fault is a non-critical fault. otherwise it's an ACC fault
       if self.CP.openpilotLongitudinalControl:
@@ -67,12 +87,11 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
       else:
         ret.accFaulted = eyesight_fault
 
-    cp_wheels = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp
     self.parse_wheel_speeds(ret,
-      cp_wheels.vl["Wheel_Speeds"]["FL"],
-      cp_wheels.vl["Wheel_Speeds"]["FR"],
-      cp_wheels.vl["Wheel_Speeds"]["RL"],
-      cp_wheels.vl["Wheel_Speeds"]["RR"],
+      cp_pt.vl["Wheel_Speeds"]["FL"],
+      cp_pt.vl["Wheel_Speeds"]["FR"],
+      cp_pt.vl["Wheel_Speeds"]["RL"],
+      cp_pt.vl["Wheel_Speeds"]["RR"],
     )
     ret.standstill = ret.vEgoRaw == 0
 
@@ -108,21 +127,18 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     steer_threshold = 75 if self.CP.flags & SubaruFlags.PREGLOBAL else 80
     ret.steeringPressed = abs(ret.steeringTorque) > steer_threshold
 
-    cp_cruise = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp
-    cp_es_brake = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp_cam
-
     if self.CP.flags & (SubaruFlags.HYBRID | SubaruFlags.LKAS_ANGLE):
       # ES_DashStatus->Cruise_Activated_Dash falls during gas override and at standstill.
       # On Crosstrek 2025, ES_Brake stays high after braking at a stop while ES_Status falls.
       # Hybrids retain ES_Brake because ES_Status is missing.
       # TODO: Validate hybrid cruise state. ES_Status/ES_DashStatus->Signal7 are missing or always zero.
       #  0x27 and 0x225 may be alternatives.
-      cruise_msg = "ES_Status" if self.CP.flags & SubaruFlags.LKAS_ANGLE else "ES_Brake"
+      cruise_msg = es_status_name if self.CP.flags & SubaruFlags.LKAS_ANGLE else es_brake_name
       ret.cruiseState.enabled = cp_es_brake.vl[cruise_msg]['Cruise_Activated'] != 0
       ret.cruiseState.available = cp_dash.vl["ES_DashStatus"]['Cruise_On'] != 0
     else:
-      ret.cruiseState.enabled = cp_cruise.vl["CruiseControl"]["Cruise_Activated"] != 0
-      ret.cruiseState.available = cp_cruise.vl["CruiseControl"]["Cruise_On"] != 0
+      ret.cruiseState.enabled = cp_pt.vl["CruiseControl"]["Cruise_Activated"] != 0
+      ret.cruiseState.available = cp_pt.vl["CruiseControl"]["Cruise_On"] != 0
     ret.cruiseState.speed = cp_dash.vl["ES_DashStatus"]["Cruise_Set_Speed"] * CV.KPH_TO_MS
 
     if (self.CP.flags & SubaruFlags.PREGLOBAL and cp.vl["Dash_State2"]["UNITS"] == 1) or \
@@ -151,7 +167,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
           frames = cp.vl_all[name] if "COUNTER" in cp.vl[name] else {}
           self.relay_msgs[name] = [{sig: values[i] for sig, values in frames.items()} for i in range(len(frames["COUNTER"]))]
     else:
-      if self.CP.flags & SubaruFlags.STEER_RATE_LIMITED and not (self.CP.flags & SubaruFlags.SWAPPED_HARNESS):
+      if self.CP.flags & SubaruFlags.STEER_RATE_LIMITED and bus_cfg.op_steering:
         gate_angle = abs(cp.vl["Brake_Pressure_L_R"]["Steering_Angle"])
         gate_armed = cp.vl["Brake_Pedal"]["Speed"] < HIGH_ANGLE_GATE_SPEED_KPH
         hands_on = abs(ret.steeringTorque) >= HIGH_ANGLE_HANDS_ON_TORQUE
@@ -170,22 +186,22 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
                      (cp_dash.vl["ES_LKAS_State"]["LKAS_Alert"] == 2)
 
       self.es_lkas_state_msg = copy.copy(cp_dash.vl["ES_LKAS_State"])
-      self.es_brake_msg = copy.copy(cp_es_brake.vl["ES_Brake"])
+      self.es_brake_msg = copy.copy(cp_es_brake.vl[es_brake_name])
 
       # TODO: Hybrid cars don't have ES_Distance, need a replacement
       if not (self.CP.flags & SubaruFlags.HYBRID):
         # AEB_Status 8 is actuation, 4 and 12 its related states; the panda forwards the camera's
         # frame on any of them with pressure
-        ret.stockAeb = (cp_es_distance.vl["ES_Brake"]["AEB_Status"] != 0) and \
-                       (cp_es_distance.vl["ES_Brake"]["Brake_Pressure"] != 0)
+        ret.stockAeb = (cp_es_distance.vl[es_brake_name]["AEB_Status"] != 0) and \
+                       (cp_es_distance.vl[es_brake_name]["Brake_Pressure"] != 0)
 
-        self.es_status_msg = copy.copy(cp_es_brake.vl["ES_Status"])
-        self.cruise_control_msg = copy.copy(cp_cruise.vl["CruiseControl"])
+        self.es_status_msg = copy.copy(cp_es_brake.vl[es_status_name])
+        self.cruise_control_msg = copy.copy(cp_pt.vl["CruiseControl"])
 
     if not (self.CP.flags & SubaruFlags.HYBRID):
-      self.es_distance_msg = copy.copy(cp_es_distance.vl["ES_Distance"])
+      self.es_distance_msg = copy.copy(cp_es_distance.vl[es_distance_name])
     if self.CP.flags & SubaruFlags.CAMERA_BRAKE:
-      self.es_distance_2_msg = copy.copy(cp_cam.vl["ES_Distance_2"])
+      self.es_distance_2_msg = copy.copy(cp_es_brake.vl[es_distance_2_name])
 
     self.es_dashstatus_msg = copy.copy(cp_dash.vl["ES_DashStatus"])
     # The camera keeps the wheel rocker's follow-distance setting, 1 to 4, 0 with cruise main off

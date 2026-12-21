@@ -75,7 +75,7 @@ def create_brake_pedal(packer, CP, brake_pedal_msg, send_resume):
   return addr, dat, bus
 
 
-def create_brake_status(packer, frame, brake_status_msg, es_brake):
+def create_brake_status(packer, frame, brake_status_msg, es_brake, bus=CanBus.camera, msg_name="Brake_Status"):
   values = {s: brake_status_msg[s] for s in [
     "CHECKSUM",
     "Signal1",
@@ -88,10 +88,10 @@ def create_brake_status(packer, frame, brake_status_msg, es_brake):
   values["COUNTER"] = frame % 0x10
   values["ES_Brake"] = int(es_brake)
 
-  return packer.make_can_msg("Brake_Status", CanBus.camera, values)
+  return packer.make_can_msg(msg_name, bus, values)
 
 
-def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_pedal):
+def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_pedal, bus=CanBus.camera, msg_name="Throttle"):
   values = {s: throttle_msg[s] for s in [
     "CHECKSUM",
     "Signal1",
@@ -114,4 +114,4 @@ def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_p
     values["Throttle_Pedal"] = gas_tap_pedal
     values["Throttle_Combo"] = gas_tap_pedal
 
-  return packer.make_can_msg("Throttle", CanBus.camera, values)
+  return packer.make_can_msg(msg_name, bus, values)
