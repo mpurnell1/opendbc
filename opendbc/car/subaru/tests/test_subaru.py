@@ -407,7 +407,8 @@ class TestSubaruCameraCopies(unittest.TestCase):
     CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
     return CarInterface(CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
-  def _copies(self, ci, frames, addr, n, accel=0.0, v_ego=10.0, brake_last=None, throttle_last=None):
+  @staticmethod
+  def _copies(ci, frames, addr, n, accel=0.0, v_ego=10.0, brake_last=None, throttle_last=None):
     CC = structs.CarControl(enabled=True, longActive=True)
     CC.actuators.accel = accel
     CC = CC.as_reader()
@@ -564,7 +565,7 @@ class TestSubaruSwappedHarness(unittest.TestCase):
       ci, packer = self._interface(car)
       frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": 2800})),
                 CanData(*packer.make_can_msg("Throttle", 0, {}))]
-      assert {d[5] for d in TestSubaruCameraCopies._copies(self, ci, frames, 0x40, 3)} == {expected}, car
+      assert {d[5] for d in TestSubaruCameraCopies._copies(ci, frames, 0x40, 3)} == {expected}, car
 
   def test_outback_legacy_engine_fw_split(self):
     for car in ("SUBARU_OUTBACK", "SUBARU_OUTBACK_2023", "SUBARU_LEGACY"):
@@ -576,7 +577,7 @@ class TestSubaruSwappedHarness(unittest.TestCase):
       assert CarControllerParams(na_ci.CP).BRAKE_MAX == CarControllerParams.BRAKE_MAX, car
       na_hi = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": 3900})),
                CanData(*packer.make_can_msg("Throttle", 0, {}))]
-      assert {d[5] for d in TestSubaruCameraCopies._copies(self, na_ci, na_hi, 0x40, 3)} == {161}, car
+      assert {d[5] for d in TestSubaruCameraCopies._copies(na_ci, na_hi, 0x40, 3)} == {161}, car
 
       for raw_fw in (b"\xbc\x2c\xa0\x71\x07", b"\xfb\x2c\xa2\x71\x07", b"\xf1\x82\xe2\x2c\xa0\x40\x07"):
         xt_fw = [structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.engine, fwVersion=raw_fw)]
@@ -589,7 +590,7 @@ class TestSubaruSwappedHarness(unittest.TestCase):
         for cmd, expected in ((2800, 50), (3900, 100)):
           frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Throttle": cmd})),
                     CanData(*packer.make_can_msg("Throttle", 0, {}))]
-          assert {d[5] for d in TestSubaruCameraCopies._copies(self, xt_ci, frames, 0x40, 3)} == {expected}, (car, raw_fw, cmd)
+          assert {d[5] for d in TestSubaruCameraCopies._copies(xt_ci, frames, 0x40, 3)} == {expected}, (car, raw_fw, cmd)
 
   def test_swapped_harness_gating(self):
     ci, packer = self._interface("SUBARU_OUTBACK")
