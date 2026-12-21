@@ -3,7 +3,7 @@ import numpy as np
 from opendbc.car import structs, DT_CTRL
 from opendbc.car.can_definitions import CanData
 from opendbc.car.subaru import subarucan
-from opendbc.car.subaru.values import CAR, CarControllerParams, SubaruFlags
+from opendbc.car.subaru.values import CAR, CanBus, CarControllerParams, SubaruFlags, subaru_bus_config
 
 # The camera's ACC stays engaged under openpilot longitudinal (it reads the cruise switch by a path the
 # harness never sees) and faults about half a second after the car's response stops matching its
@@ -55,7 +55,11 @@ class CameraCopiesController:
   throttle_last: int
 
   def __init__(self, CP: structs.CarParams):
-    self.camera_echo = CP.openpilotLongitudinalControl and not (CP.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID | SubaruFlags.PREGLOBAL))
+    self.camera_echo = CP.openpilotLongitudinalControl and subaru_bus_config(CP.flags).camera_echo
+    dual_panda = bool(CP.flags & SubaruFlags.DUAL_PANDA)
+    self.echo_bus = CanBus.alt if dual_panda else CanBus.camera
+    self.brake_msg_name = "ES_Bridge_Echo_Brake" if dual_panda else "Brake_Status"
+    self.throttle_msg_name = "ES_Bridge_Echo_Throttle" if dual_panda else "Throttle"
     if CP.carFingerprint in (CAR.SUBARU_OUTBACK, CAR.SUBARU_OUTBACK_2023, CAR.SUBARU_LEGACY) and CP.flags & SubaruFlags.ENGINE_TURBO:
       self.throttle_cruise_v = OUTBACK_XT_THROTTLE_CRUISE_V
     else:
@@ -69,7 +73,8 @@ class CameraCopiesController:
 
     cam_brake_active = CS.es_brake_msg["Cruise_Brake_Active"]
     if frame % BRAKE_STATUS_STEP == 0:
-      can_sends.append(subarucan.create_brake_status(packer, frame // BRAKE_STATUS_STEP, CS.brake_status_msg, cam_brake_active))
+      can_sends.append(subarucan.create_brake_status(packer, frame // BRAKE_STATUS_STEP, CS.brake_status_msg, cam_brake_active,
+                                                     bus=self.echo_bus, msg_name=self.brake_msg_name))
 
     leaving_the_hold = CC.longActive and CS.out.standstill and cam_brake_active and \
                        self.brake_last == 0 and self.throttle_last > CarControllerParams.THROTTLE_INACTIVE
@@ -78,6 +83,7 @@ class CameraCopiesController:
 
     throttle_cruise = int(round(np.interp(CS.es_distance_msg["Cruise_Throttle"], THROTTLE_CRUISE_BP, self.throttle_cruise_v)))
     can_sends.append(subarucan.create_throttle_echo(packer, frame, CS.throttle_msg, throttle_cruise,
-                                                        GAS_TAP_PEDAL if gas_tap else 0))
+                                                    GAS_TAP_PEDAL if gas_tap else 0,
+                                                    bus=self.echo_bus, msg_name=self.throttle_msg_name))
 
     return can_sends

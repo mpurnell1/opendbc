@@ -27,7 +27,13 @@ class SubaruMsg(enum.IntEnum):
   ES_Brake          = 0x220
   ES_Distance       = 0x221
   ES_Status         = 0x222
+  ES_Bridge_Cam_Brake = 0x223
+  ES_Bridge_Cam_Status = 0x225
+  ES_Bridge_Echo_Brake = 0x226
+  ES_Bridge_Echo_Throttle = 0x227
   ES_Distance_2     = 0x22c
+  ES_Bridge_Heartbeat = 0x22e
+  ES_Bridge_Status  = 0x22f
   ES_DashStatus     = 0x321
   ES_LKAS_State     = 0x322
   ES_Infotainment   = 0x323
@@ -58,6 +64,20 @@ def gen2_long_additional_tx_msgs():
           [SubaruMsg.ES_HighBeamAssist, SUBARU_MAIN_BUS],
           [SubaruMsg.ES_STATIC_1,       SUBARU_MAIN_BUS],
           [SubaruMsg.ES_STATIC_2,       SUBARU_MAIN_BUS]]
+
+
+def dual_panda_tx_msgs(lkas_msg=SubaruMsg.ES_LKAS, camera_brake=False):
+  base = [[lkas_msg,                  SUBARU_MAIN_BUS],
+          [SubaruMsg.ES_DashStatus,   SUBARU_MAIN_BUS],
+          [SubaruMsg.ES_LKAS_State,   SUBARU_MAIN_BUS],
+          [SubaruMsg.ES_Infotainment, SUBARU_MAIN_BUS]]
+  alt_long = [[SubaruMsg.ES_Distance, SUBARU_ALT_BUS],
+              [SubaruMsg.ES_Distance_2 if camera_brake else SubaruMsg.ES_Brake, SUBARU_ALT_BUS],
+              [SubaruMsg.ES_Status, SUBARU_ALT_BUS],
+              [SubaruMsg.ES_Bridge_Echo_Brake, SUBARU_ALT_BUS],
+              [SubaruMsg.ES_Bridge_Echo_Throttle, SUBARU_ALT_BUS],
+              [SubaruMsg.ES_Bridge_Heartbeat, SUBARU_ALT_BUS]]
+  return base + alt_long
 
 
 def fwd_blacklisted_addr(lkas_msg=SubaruMsg.ES_LKAS):
@@ -730,7 +750,7 @@ class TestSubaruGen1AngleLongitudinalSafety(TestSubaruLongitudinalSafetyBase, Te
 
 
 class TestSubaruGen2SwappedHarnessStockLongitudinalSafety(TestSubaruStockLongitudinalSafetyBase):
-  SAFETY_PARAM = SubaruSafetyFlags.SWAPPED_HARNESS
+  SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.SWAPPED_HARNESS
   TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS]]
   RELAY_MALFUNCTION_ADDRS = {}
   FWD_BLACKLISTED_ADDRS = {}
@@ -739,7 +759,7 @@ class TestSubaruGen2SwappedHarnessStockLongitudinalSafety(TestSubaruStockLongitu
 class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafetyBase):
   """A gen2 car with the harness's CAN pairs swapped: the powertrain bus crosses the relay where gen1's main bus does,
   and the steering bus is the tap."""
-  SAFETY_PARAM = SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS
+  SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS
   TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS]] + long_tx_msgs(SUBARU_MAIN_BUS) + \
             [[SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
   RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status),
@@ -757,16 +777,9 @@ class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafet
     self.assertTrue(self.safety.safety_config_valid())
 
 
-class TestSubaruGen2SwappedHarnessLongitudinalNoEchoSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
-  _safety_param_sp = 0
-  TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS]] + long_tx_msgs(SUBARU_MAIN_BUS)
-  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status)}
-  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status]}
-
-
 class TestSubaruGen2SwappedHarnessTurboGasSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
   """Outback/Legacy 2.4T XT shares the FA24F gas ceiling with Ascent while keeping the 600-count brake cap."""
-  SAFETY_PARAM = SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.TURBO_GAS
+  SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.TURBO_GAS
   MAX_BRAKE = 600
   MAX_GAS_BP = long_tune(CAR.SUBARU_ASCENT)["THROTTLE_MAX_BP"]
   MAX_GAS_V = long_tune(CAR.SUBARU_ASCENT)["THROTTLE_MAX_V"]
@@ -774,7 +787,7 @@ class TestSubaruGen2SwappedHarnessTurboGasSafety(TestSubaruGen2SwappedHarnessLon
 
 
 class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
-  SAFETY_PARAM = SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE
+  SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE
   RX_CHECK_MSGS = (("Throttle", SUBARU_MAIN_BUS), ("Steering_Torque", SUBARU_ALT_BUS), ("Wheel_Speeds", SUBARU_MAIN_BUS),
                    ("Brake_Status", SUBARU_MAIN_BUS), ("ES_Status", SUBARU_CAM_BUS), ("ES_LKAS_State", SUBARU_ALT_BUS),
                    ("Steering_2", SUBARU_ALT_BUS), ("ES_Brake", SUBARU_CAM_BUS))
@@ -807,11 +820,123 @@ class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruGen2SwappedHarness
       self.assertEqual(allowed, self._tx(msg))
 
 
-class TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety(TestSubaruGen2SwappedHarnessCameraBrakeSafety):
-  _safety_param_sp = 0
-  TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS], [SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS], [SubaruMsg.ES_Status, SUBARU_MAIN_BUS]]
-  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_Distance, SubaruMsg.ES_Distance_2, SubaruMsg.ES_Status)}
-  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_Distance, SubaruMsg.ES_Distance_2, SubaruMsg.ES_Status]}
+class TestSubaruGen2DualPandaStockLongitudinalSafety(TestSubaruGen2TorqueStockLongitudinalSafety):
+  SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.DUAL_PANDA
+
+
+class TestSubaruGen2DualPandaTorqueSafety(TestSubaruLongitudinalSafetyBase, TestSubaruGen2TorqueSafetyBase):
+  SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.DUAL_PANDA
+  TX_MSGS = dual_panda_tx_msgs()
+  RELAY_MALFUNCTION_ADDRS = TestSubaruSafetyBase.RELAY_MALFUNCTION_ADDRS
+  FWD_BLACKLISTED_ADDRS = fwd_blacklisted_addr()
+
+  def _bridge_heartbeat_msg(self, camera_brake=0, controls_allowed=0):
+    return self.packer.make_can_msg_safety("ES_Bridge_Heartbeat", SUBARU_ALT_BUS, {
+      "Proto_Ver": 1, "Engage_Relay": 1, "Camera_Brake": camera_brake, "Controls_Allowed": controls_allowed,
+    })
+
+  def _bridge_status_msg(self, aeb_latched=0):
+    return self.packer.make_can_msg_safety("ES_Bridge_Status", SUBARU_ALT_BUS, {
+      "Fw_Ver": 1, "Relay_Open": 1, "AEB_Latched": aeb_latched,
+    })
+
+  def _bridge_cam_brake_msg(self, aeb_status, brake, active=0):
+    return self.packer.make_can_msg_safety("ES_Bridge_Cam_Brake", SUBARU_ALT_BUS, {
+      "AEB_Status": aeb_status, "Brake_Pressure": brake, "Cruise_Brake_Active": active,
+    })
+
+  def test_bridge_heartbeat(self):
+    camera_brake_req = bool(self.SAFETY_PARAM & SubaruSafetyFlags.CAMERA_BRAKE)
+    for controls_allowed in (False, True):
+      self.safety.set_controls_allowed(controls_allowed)
+      for hb_cb in (0, 1):
+        for hb_ca in (0, 1):
+          expected = (not camera_brake_req or bool(hb_cb)) and (not hb_ca or controls_allowed)
+          self.assertEqual(expected, self._tx(self._bridge_heartbeat_msg(hb_cb, hb_ca)),
+                           (controls_allowed, hb_cb, hb_ca))
+
+  def test_bridge_echo_pedals(self):
+    for pedal in (1, 0):
+      for _ in range(10):
+        self._rx(self._user_brake_msg(pedal))
+      self.assertTrue(self._tx(self.packer.make_can_msg_safety("ES_Bridge_Echo_Brake", SUBARU_ALT_BUS, {"Brake": pedal})))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("ES_Bridge_Echo_Brake", SUBARU_ALT_BUS, {"Brake": 1 - pedal})))
+
+    for _ in range(10):
+      self._rx(self._user_gas_msg(0))
+    for controls_allowed in (False, True):
+      for v_ms in (0.0, 1.0, 5.0):
+        self.safety.set_controls_allowed(controls_allowed)
+        self._reset_speed_measurement(v_ms * CV.MS_TO_KPH)
+        msg = self.packer.make_can_msg_safety("ES_Bridge_Echo_Throttle", SUBARU_ALT_BUS, {"Throttle_Pedal": 5})
+        self.assertEqual(controls_allowed and v_ms < 2., self._tx(msg), (controls_allowed, v_ms))
+
+  def test_bridge_aeb_latch(self):
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._rx(self._bridge_cam_brake_msg(8, 200)))
+    if self.SAFETY_PARAM & SubaruSafetyFlags.CAMERA_BRAKE:
+      self.assertTrue(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
+    else:
+      self.assertFalse(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
+      self.assertTrue(self._rx(self._bridge_cam_brake_msg(0, 0)))
+      self.assertTrue(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
+
+    # Bridge status AEB_Latched bit immediately blocks openpilot long on B-cars unless DISABLE_STOCK_AEB is set
+    self.assertTrue(self._rx(self._bridge_status_msg(aeb_latched=1)))
+    if self.SAFETY_PARAM & SubaruSafetyFlags.CAMERA_BRAKE:
+      self.assertTrue(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
+    else:
+      self.assertFalse(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
+      self.setUp()
+      self.safety.set_alternative_experience(1)
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._rx(self._bridge_status_msg(aeb_latched=1)))
+      self.assertFalse(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
+      self.setUp()
+      self.safety.set_alternative_experience(common.ALTERNATIVE_EXPERIENCE.DISABLE_STOCK_AEB)
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._rx(self._bridge_status_msg(aeb_latched=1)))
+      self.assertTrue(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
+
+
+class TestSubaruGen2DualPandaTorqueCameraBrakeSafety(TestSubaruGen2DualPandaTorqueSafety):
+  SAFETY_PARAM = TestSubaruGen2DualPandaTorqueSafety.SAFETY_PARAM | SubaruSafetyFlags.CAMERA_BRAKE
+  TX_MSGS = dual_panda_tx_msgs(camera_brake=True)
+
+  @unittest.skip("openpilot sends no ES_Brake here")
+  def test_brake_safety_check(self):
+    pass
+
+
+class TestSubaruGen2DualPandaAngleSafety(TestSubaruLongitudinalSafetyBase, TestSubaruAngleSafetyBase):
+  ALT_MAIN_BUS = SUBARU_ALT_BUS
+  ANGLE_CRUISE_BUS = SUBARU_ALT_BUS
+  FLAGS = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LKAS_ANGLE | SubaruSafetyFlags.LONG | SubaruSafetyFlags.DUAL_PANDA
+  SAFETY_PARAM = FLAGS
+  TX_MSGS = dual_panda_tx_msgs(SubaruMsg.ES_LKAS_ANGLE)
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State,
+                                               SubaruMsg.ES_Infotainment)}
+  FWD_BLACKLISTED_ADDRS = fwd_blacklisted_addr(SubaruMsg.ES_LKAS_ANGLE)
+
+  def _set_speed(self, speed):
+    for _ in range(6):
+      self.assertTrue(self._rx(self._speed_msg(speed)))
+
+  def test_bridge_cam_status_engages_cruise(self):
+    self.assertTrue(self._rx(self.packer.make_can_msg_safety("ES_Bridge_Cam_Status", SUBARU_ALT_BUS, {"Cruise_Activated": 1})))
+    self.assertTrue(self.safety.get_controls_allowed())
+    self.assertTrue(self._rx(self.packer.make_can_msg_safety("ES_Bridge_Cam_Status", SUBARU_ALT_BUS, {"Cruise_Activated": 0})))
+    self.assertFalse(self.safety.get_controls_allowed())
+
+
+class TestSubaruGen2DualPandaAngleCameraBrakeSafety(TestSubaruGen2DualPandaAngleSafety):
+  FLAGS = TestSubaruGen2DualPandaAngleSafety.FLAGS | SubaruSafetyFlags.CAMERA_BRAKE
+  SAFETY_PARAM = FLAGS
+  TX_MSGS = dual_panda_tx_msgs(SubaruMsg.ES_LKAS_ANGLE, camera_brake=True)
+
+  @unittest.skip("openpilot sends no ES_Brake here")
+  def test_brake_safety_check(self):
+    pass
 
 class TestSubaruReleaseSafety(unittest.TestCase):
   def test_angle_commands_blocked(self):
