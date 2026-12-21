@@ -250,6 +250,21 @@ def create_es_dashstatus(packer, frame, dashstatus_msg, enabled, long_enabled, l
   return packer.make_can_msg("ES_DashStatus", CanBus.main, values)
 
 
+def create_bridge_heartbeat(packer, frame, engage_relay, camera_brake, disable_stock_aeb,
+                            controls_allowed, collision_warning, op_brake_pressure):
+  values = {
+    "COUNTER": frame % 0x10,
+    "Proto_Ver": 1,
+    "Engage_Relay": int(engage_relay),
+    "Camera_Brake": int(camera_brake),
+    "Disable_Stock_AEB": int(disable_stock_aeb),
+    "Controls_Allowed": int(controls_allowed),
+    "LKAS_Collision_Warning": int(collision_warning),
+    "OP_Brake_Pressure": int(op_brake_pressure),
+  }
+  return packer.make_can_msg("ES_Bridge_Heartbeat", CanBus.alt, values)
+
+
 def create_es_brake(packer, frame, es_brake_msg, bus, long_enabled, long_active, brake_value, brake_lamp):
   values = {s: es_brake_msg[s] for s in [
     "CHECKSUM",
@@ -356,7 +371,7 @@ def create_es_static_2(packer):
 # *** Subaru Pre-global ***
 
 
-def create_brake_status(packer, frame, brake_status_msg, es_brake):
+def create_brake_status(packer, frame, brake_status_msg, es_brake, bus=CanBus.camera, msg_name="Brake_Status"):
   values = {s: brake_status_msg[s] for s in [
     "CHECKSUM",
     "Signal1",
@@ -369,10 +384,10 @@ def create_brake_status(packer, frame, brake_status_msg, es_brake):
   values["COUNTER"] = frame % 0x10
   values["ES_Brake"] = int(es_brake)
 
-  return packer.make_can_msg("Brake_Status", CanBus.camera, values)
+  return packer.make_can_msg(msg_name, bus, values)
 
 
-def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_pedal):
+def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_pedal, bus=CanBus.camera, msg_name="Throttle"):
   values = {s: throttle_msg[s] for s in [
     "CHECKSUM",
     "Signal1",
@@ -395,7 +410,7 @@ def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_p
     values["Throttle_Pedal"] = gas_tap_pedal
     values["Throttle_Combo"] = gas_tap_pedal
 
-  return packer.make_can_msg("Throttle", CanBus.camera, values)
+  return packer.make_can_msg(msg_name, bus, values)
 
 
 def subaru_preglobal_checksum(packer, values, addr, checksum_byte=7):
