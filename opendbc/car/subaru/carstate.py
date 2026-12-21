@@ -9,6 +9,21 @@ from opendbc.car import CanSignalRateCalculator
 from opendbc.sunnypilot.car.subaru.mads import MadsCarState
 from opendbc.sunnypilot.car.subaru.stop_and_go import SnGCarState
 
+# The EPS withholds assist, and 0.17 s later sets Steer_Warning, while LKAS_Request is up with the
+# VDC's steering angle (Brake_Pressure_L_R) at 90 deg or more, Brake_Pedal speed under 50 km/h and
+# driver torque under 72 on every frame; the warning then holds until the angle has been under 70
+# for 4.3 s. It reads those two messages, not its own angle, which runs up to 27 deg apart at
+# parking speeds. Measured on a bench rack, see eps-bench/BENCHING.md. Cut at 88 because a third
+# of recorded onsets crossed 90 slower than the module tolerates; a request below 90 is accepted at
+# once after a clean cut, and after a refusal Steer_Warning carries the fault until the module
+# releases. A hold of 120 clears the module's 72 by enough that no recorded fault survived it.
+# Reporting the cut as a fault zeroes torque in the frame the request drops, which keeps every
+# frame valid to the panda; a request drop with torque up is rationed and can latch Steer_Error_1.
+HIGH_ANGLE_CUT_DEG = 88
+HIGH_ANGLE_RESTORE_DEG = 84
+HIGH_ANGLE_GATE_SPEED_KPH = 50
+HIGH_ANGLE_HANDS_ON_TORQUE = 120
+
 
 class CarState(CarStateBase, MadsCarState, SnGCarState):
   def __init__(self, CP, CP_SP):
@@ -19,6 +34,8 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     self.shifter_values = can_define.dv["Transmission"]["Gear"]
 
     self.angle_rate_calulator = CanSignalRateCalculator(50)
+    self.high_angle_cut = False
+    self.relay_msgs = {}
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -30,8 +47,10 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     throttle_msg = cp.vl["Throttle"] if not (self.CP.flags & SubaruFlags.HYBRID) else cp_alt.vl["Throttle_Hybrid"]
     ret.gasPressed = throttle_msg["Throttle_Pedal"] > 1e-5
     if self.CP.flags & SubaruFlags.PREGLOBAL:
+      self.brake_lights = False
       ret.brakePressed = cp.vl["Brake_Pedal"]["Brake_Pedal"] > 0
     else:
+      self.brake_lights = bool(cp.vl["Brake_Pedal"]["Brake_Lights"])
       cp_brakes = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp
       ret.brakePressed = cp_brakes.vl["Brake_Status"]["Brake"] == 1
 
@@ -90,13 +109,13 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     cp_es_brake = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp_cam
 
     if self.CP.flags & (SubaruFlags.HYBRID | SubaruFlags.LKAS_ANGLE):
-      # ES_DashStatus->Cruise_Activated_Dash is likely intended for the dash display only, as it falls
-      # during user gas override and at standstill. ES_Status is missing on hybrid, so we use ES_Brake instead
-
-      # TODO: ES_Brake->Cruise_Activated has been seen staying high when Crosstrek 2025 angle LKAS user pressed
-      #  brake while engaged at a stop. ES_Status and ES_DashStatus->Signal7 correctly fell, but is either missing or
-      #  always zero on hybrids. Probably need to split angle & hybrid. 0x27 and 0x225 on hybrids may work for them.
-      ret.cruiseState.enabled = cp_es_brake.vl["ES_Brake"]['Cruise_Activated'] != 0
+      # ES_DashStatus->Cruise_Activated_Dash falls during gas override and at standstill.
+      # On Crosstrek 2025, ES_Brake stays high after braking at a stop while ES_Status falls.
+      # Hybrids retain ES_Brake because ES_Status is missing.
+      # TODO: Validate hybrid cruise state. ES_Status/ES_DashStatus->Signal7 are missing or always zero.
+      #  0x27 and 0x225 may be alternatives.
+      cruise_msg = "ES_Status" if self.CP.flags & SubaruFlags.LKAS_ANGLE else "ES_Brake"
+      ret.cruiseState.enabled = cp_es_brake.vl[cruise_msg]['Cruise_Activated'] != 0
       ret.cruiseState.available = cp_cam.vl["ES_DashStatus"]['Cruise_On'] != 0
     else:
       ret.cruiseState.enabled = cp_cruise.vl["CruiseControl"]["Cruise_Activated"] != 0
@@ -117,10 +136,33 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     if self.CP.flags & SubaruFlags.PREGLOBAL:
       self.cruise_button = cp_cam.vl["ES_Distance"]["Cruise_Button"]
       self.ready = not cp_cam.vl["ES_DashStatus"]["Not_Ready_Startup"]
+      if self.CP.openpilotLongitudinalControl:
+        self.es_brake_msg = copy.copy(cp_cam.vl["ES_Brake"])
+        self.es_status_msg = copy.copy(cp_cam.vl["ES_Status"])
+        # the camera's pre-collision stages: a warning, then braking as its pre-charge flag (Cruise_Brake_Active) drops
+        ret.stockFcw = bool(self.es_brake_msg["PCB_Warning"] or self.es_brake_msg["PCB_Warning_2"])
+        ret.stockAeb = bool(self.es_brake_msg["PCB_Braking"]) and self.es_brake_msg["Brake_Pressure"] != 0
+        # every Brake_Type and Throttle frame of this update in order, for the camera's copies (carcontroller.py);
+        # the parser adds a message on its first read of vl
+        for name in ("Brake_Type", "Throttle"):
+          frames = cp.vl_all[name] if "COUNTER" in cp.vl[name] else {}
+          self.relay_msgs[name] = [{sig: values[i] for sig, values in frames.items()} for i in range(len(frames["COUNTER"]))]
     else:
-      ret.steerFaultTemporary = cp.vl["Steering_Torque"]["Steer_Warning"] == 1
+      if self.CP.flags & SubaruFlags.STEER_RATE_LIMITED:
+        gate_angle = abs(cp.vl["Brake_Pressure_L_R"]["Steering_Angle"])
+        gate_armed = cp.vl["Brake_Pedal"]["Speed"] < HIGH_ANGLE_GATE_SPEED_KPH
+        hands_on = abs(ret.steeringTorque) >= HIGH_ANGLE_HANDS_ON_TORQUE
+        if gate_armed and gate_angle >= HIGH_ANGLE_CUT_DEG and not hands_on:
+          self.high_angle_cut = True
+        elif gate_angle < HIGH_ANGLE_RESTORE_DEG or not gate_armed:
+          self.high_angle_cut = False
+      ret.steerFaultTemporary = cp.vl["Steering_Torque"]["Steer_Warning"] == 1 or self.high_angle_cut
       ret.cruiseState.nonAdaptive = cp_cam.vl["ES_DashStatus"]["Conventional_Cruise"] == 1
-      ret.cruiseState.standstill = cp_cam.vl["ES_DashStatus"]["Cruise_State"] == 3
+      # Cruise_State is a bitfield (bit0 HOLD, bit1 READY, bit3 OFF), so == 3 was testing
+      # READY+HOLD and missing bare HOLD. It reports stock ACC holding itself, which never
+      # happens while openpilot drives, and longcontrol's starting_condition blocks on it.
+      ret.cruiseState.standstill = not self.CP.openpilotLongitudinalControl and \
+                                   cp_cam.vl["ES_DashStatus"]["Cruise_State"] == 3
       ret.stockFcw = (cp_cam.vl["ES_LKAS_State"]["LKAS_Alert"] == 1) or \
                      (cp_cam.vl["ES_LKAS_State"]["LKAS_Alert"] == 2)
 
@@ -129,8 +171,9 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
 
       # TODO: Hybrid cars don't have ES_Distance, need a replacement
       if not (self.CP.flags & SubaruFlags.HYBRID):
-        # 8 is known AEB, there are a few other values related to AEB we ignore
-        ret.stockAeb = (cp_es_distance.vl["ES_Brake"]["AEB_Status"] == 8) and \
+        # AEB_Status 8 is actuation, 4 and 12 its related states; the panda forwards the camera's
+        # frame on any of them with pressure
+        ret.stockAeb = (cp_es_distance.vl["ES_Brake"]["AEB_Status"] != 0) and \
                        (cp_es_distance.vl["ES_Brake"]["Brake_Pressure"] != 0)
 
         self.es_status_msg = copy.copy(cp_es_brake.vl["ES_Status"])
@@ -140,6 +183,9 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
       self.es_distance_msg = copy.copy(cp_es_distance.vl["ES_Distance"])
 
     self.es_dashstatus_msg = copy.copy(cp_cam.vl["ES_DashStatus"])
+    # The camera keeps the wheel rocker's follow-distance setting, 1 to 4, 0 with cruise main off
+    # the pre-global Forester's ES_DashStatus has no Cruise_Distance
+    ret_sp.distanceBars = int(cp_cam.vl["ES_DashStatus"].get("Cruise_Distance", 0))
     if self.CP.flags & SubaruFlags.SEND_INFOTAINMENT:
       self.es_infotainment_msg = copy.copy(cp_cam.vl["ES_Infotainment"])
 

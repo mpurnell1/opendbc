@@ -18,6 +18,7 @@ ButtonType = structs.CarState.ButtonEvent.Type
 class MadsCarState(MadsCarStateBase):
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
     super().__init__(CP, CP_SP)
+    self._preglobal_lkas_latched: int | None = None
 
   @staticmethod
   def create_lkas_button_events(cur_btn: int, prev_btn: int,
@@ -42,7 +43,14 @@ class MadsCarState(MadsCarStateBase):
     cp_cam = can_parsers[Bus.cam]
 
     self.prev_lkas_button = self.lkas_button
-    if not self.CP.flags & SubaruFlags.PREGLOBAL:
+    if self.CP.flags & SubaruFlags.PREGLOBAL:
+      # Forester ES_DashStatus->LKAS_Button latches across clicks; toggle MADS on either edge.
+      cur = int(cp_cam.vl["ES_DashStatus"].get("LKAS_Button", 0))
+      if cp_cam.ts_nanos.get("ES_DashStatus", {}).get("LKAS_Button", 0) > 0:
+        if self._preglobal_lkas_latched is not None and cur != self._preglobal_lkas_latched:
+          ret.buttonEvents = [structs.CarState.ButtonEvent(pressed=True, type=ButtonType.lkas)]
+        self._preglobal_lkas_latched = cur
+      self.lkas_button = cur
+    else:
       self.lkas_button = int(cp_cam.vl["ES_LKAS_State"]["LKAS_Dash_State"])
-
-    ret.buttonEvents = self.create_lkas_button_events(self.lkas_button, self.prev_lkas_button, {1: ButtonType.lkas})
+      ret.buttonEvents = self.create_lkas_button_events(self.lkas_button, self.prev_lkas_button, {1: ButtonType.lkas})

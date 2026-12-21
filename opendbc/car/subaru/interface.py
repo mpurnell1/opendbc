@@ -3,7 +3,8 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.carstate import CarState
-from opendbc.car.subaru.values import CAR, GLOBAL_ES_ADDR, SubaruFlags, SubaruSafetyFlags
+from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, IMPREZA_2020_ENGINE_25_BYTE, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CarControllerParams, GLOBAL_ES_ADDR, \
+                                      SubaruFlags, SubaruSafetyFlags, long_tune
 
 
 class CarInterface(CarInterfaceBase):
@@ -18,7 +19,9 @@ class CarInterface(CarInterfaceBase):
     # - replacement for ES_Distance so we can cancel the cruise control
     # - to find the Cruise_Activated bit from the car
     # - proper panda safety setup (use the correct cruise_activated bit, throttle from Throttle_Hybrid, etc)
-    ret.dashcamOnly = bool(ret.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.LKAS_ANGLE | SubaruFlags.HYBRID))
+    ret.dashcamOnly = bool(ret.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.HYBRID))
+    if ret.flags & SubaruFlags.LKAS_ANGLE:
+      ret.dashcamOnly = is_release or candidate not in ANGLE_LKAS_CARS
     ret.autoResumeSng = False
 
     # Detect infotainment message sent from the camera
@@ -35,6 +38,10 @@ class CarInterface(CarInterfaceBase):
       ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.subaru)]
       if ret.flags & SubaruFlags.GLOBAL_GEN2:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.GEN2.value
+      if ret.flags & SubaruFlags.LKAS_ANGLE:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.LKAS_ANGLE.value
+      if candidate == CAR.SUBARU_ASCENT:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.ASCENT.value
 
     ret.steerLimitTimer = 0.4
     ret.steerActuatorDelay = 0.1
@@ -63,12 +70,20 @@ class CarInterface(CarInterfaceBase):
       ret.lateralTuning.init('pid')
       ret.lateralTuning.pid.kf = 0.00005
       ret.lateralTuning.pid.kiBP, ret.lateralTuning.pid.kpBP = [[0., 14., 23.], [0., 14., 23.]]
-      ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.045, 0.042, 0.20], [0.04, 0.035, 0.045]]
+      # kpV raised at low speed and made monotonic
+      # before quadrupling to 0.20. Curvature tracking error was 0.00075 sd below 35 mph against
+      # 0.00014 above 50 - a 5x spread matching the 4.7x gain spread - while the controller never
+      # saturated and used only 241 of 1439 counts at its worst. The error is unbiased and its
+      # spectral character is identical at all speeds, so this is a gain deficit, not instability.
+      ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.12, 0.15, 0.20], [0.04, 0.035, 0.045]]
 
     elif candidate == CAR.SUBARU_CROSSTREK_HYBRID:
       ret.steerActuatorDelay = 0.1
 
-    elif candidate in (CAR.SUBARU_FORESTER, CAR.SUBARU_FORESTER_HYBRID):
+    elif candidate == CAR.SUBARU_FORESTER:
+      ret.steerActuatorDelay = 0.1
+
+    elif candidate == CAR.SUBARU_FORESTER_HYBRID:
       ret.lateralTuning.init('pid')
       ret.lateralTuning.pid.kf = 0.000038
       ret.lateralTuning.pid.kiBP, ret.lateralTuning.pid.kpBP = [[0., 14., 23.], [0., 14., 23.]]
@@ -80,6 +95,10 @@ class CarInterface(CarInterfaceBase):
     elif candidate in (CAR.SUBARU_FORESTER_PREGLOBAL, CAR.SUBARU_OUTBACK_PREGLOBAL_2018):
       # Outback 2018-2019 and Forester have reversed driver torque signal
       ret.safetyConfigs[0].safetyParam = SubaruSafetyFlags.PREGLOBAL_REVERSED_DRIVER_TORQUE.value
+      if candidate == CAR.SUBARU_FORESTER_PREGLOBAL:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.PREGLOBAL_LKAS_BUTTON.value
+      elif candidate == CAR.SUBARU_OUTBACK_PREGLOBAL_2018:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.PREGLOBAL_OUTBACK_2018_TORQUE.value
 
     elif candidate == CAR.SUBARU_LEGACY_PREGLOBAL:
       ret.steerActuatorDelay = 0.15
@@ -89,9 +108,20 @@ class CarInterface(CarInterfaceBase):
     else:
       raise ValueError(f"unknown car: {candidate}")
 
-    # TODO: the longitudinal limits need to be speed-dependent, so alpha long is disabled for now
-    # revert this in the PR that re-enables Subaru longitudinal: https://github.com/commaai/opendbc/pull/3689
-    ret.alphaLongitudinalAvailable = False
+    ret.alphaLongitudinalAvailable = candidate in LONG_TUNE
+    # Per model, alongside the controller's own tables; see LONG_TUNE in values.py.
+    if candidate in (CAR.SUBARU_OUTBACK_PREGLOBAL, CAR.SUBARU_OUTBACK_PREGLOBAL_2018) and \
+       any(fw.ecu == structs.CarParams.Ecu.engine and fw.fwVersion in OUTBACK_H6_ENGINE_FW for fw in car_fw):
+      ret.flags |= SubaruFlags.ENGINE_H6.value
+      ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.PREGLOBAL_ENGINE_H6.value
+    if candidate == CAR.SUBARU_IMPREZA_2020 and any(fw.ecu == structs.CarParams.Ecu.engine and len(fw.fwVersion) >= 2 and
+                                                    fw.fwVersion[1] == IMPREZA_2020_ENGINE_25_BYTE for fw in car_fw):
+      ret.flags |= SubaruFlags.ENGINE_25.value
+    tune = long_tune(candidate, ret.flags)
+    ret.longitudinalActuatorDelay = tune["LONGITUDINAL_ACTUATOR_DELAY"]
+    ret.longitudinalTuning.kiBP = tune["KI_BP"]
+    ret.longitudinalTuning.kiV = tune["KI_V"]
+    ret.stopAccel = tune["STOP_ACCEL"]
     ret.openpilotLongitudinalControl = alpha_long and ret.alphaLongitudinalAvailable
 
     if ret.flags & SubaruFlags.GLOBAL_GEN2 and ret.openpilotLongitudinalControl:
@@ -105,12 +135,20 @@ class CarInterface(CarInterfaceBase):
   @staticmethod
   def _get_params_sp(stock_cp: structs.CarParams, ret: structs.CarParamsSP, candidate, fingerprint: dict[int, dict[int, int]],
                      car_fw: list[structs.CarParams.CarFw], alpha_long: bool, is_release_sp: bool, docs: bool) -> structs.CarParamsSP:
-    stock_cp.dashcamOnly = bool(stock_cp.flags & (SubaruFlags.LKAS_ANGLE | SubaruFlags.HYBRID))
+    stock_cp.dashcamOnly = bool(stock_cp.flags & SubaruFlags.HYBRID) or \
+                           bool(stock_cp.flags & SubaruFlags.LKAS_ANGLE and candidate not in ANGLE_LKAS_CARS)
 
     if not stock_cp.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID):
       stock_cp.autoResumeSng = True
 
     return ret
+
+  @staticmethod
+  def get_pid_accel_limits(CP, CP_SP, current_speed, cruise_speed):
+    # Flat per-car bounds, as gm and toyota do. Tapering toward the set speed is a ford-specific
+    # workaround for a PCM that refuses to accelerate there, and only clamps real acceleration
+    # here.
+    return CarControllerParams.ACCEL_MIN, long_tune(CP.carFingerprint, CP.flags)["ACCEL_MAX"]
 
   @staticmethod
   def init(CP, CP_SP, can_recv, can_send, communication_control=None):

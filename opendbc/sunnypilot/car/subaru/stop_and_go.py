@@ -24,7 +24,10 @@ class SnGCarController:
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
     self.CP = CP
     self.CP_SP = CP_SP
-    self.enabled = CP_SP.flags & (SubaruFlagsSP.STOP_AND_GO | SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE)
+    # The pedal spoofs wake stock ACC from its standstill hold; under openpilot longitudinal the
+    # stop and the pull-away are openpilot's own, and the safety model refuses them anyway.
+    self.enabled = CP_SP.flags & (SubaruFlagsSP.STOP_AND_GO | SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE) \
+                   and not CP.openpilotLongitudinalControl
     self.manual_parking_brake = CP_SP.flags & SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE
 
     self.last_standstill_frame = 0
@@ -113,11 +116,17 @@ class SnGCarState:
 
     self.brake_pedal_msg: dict[str, float] = {}
     self.throttle_msg: dict[str, float] = {}
+    self.brake_status_msg: dict[str, float] = {}
 
   def update_sng(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
     cp = can_parsers[Bus.pt]
 
     self.brake_pedal_msg = copy.copy(cp.vl["Brake_Pedal"])
+    # only the camera copies echo Brake_Status, under openpilot longitudinal on global gen1, where it
+    # rides the main bus; the parser adds a message on first read and stays invalid until one arrives,
+    # so gen2 (alt bus) and pre-global (no such message) must never ask for it here
+    if self.CP.openpilotLongitudinalControl and not self.CP.flags & SubaruFlags.PREGLOBAL:
+      self.brake_status_msg = copy.copy(cp.vl["Brake_Status"])
 
     if not self.CP.flags & SubaruFlags.HYBRID:
       self.throttle_msg = copy.copy(cp.vl["Throttle"])
