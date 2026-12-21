@@ -12,6 +12,7 @@ Ecu = CarParams.Ecu
 class CarControllerParams:
   def __init__(self, CP):
     self.STEER_STEP = 2                # how often we update the steer cmd
+    self.STEER_MAX = 2047
     self.STEER_DELTA_UP = 50           # torque increase per refresh, 0.8s to max
     self.STEER_DELTA_DOWN = 70         # torque decrease per refresh
     self.STEER_DRIVER_ALLOWANCE = 60   # allowed driver torque before start limiting
@@ -26,8 +27,10 @@ class CarControllerParams:
     elif CP.carFingerprint == CAR.SUBARU_IMPREZA_2020:
       self.STEER_DELTA_UP = 35
       self.STEER_MAX = 1439
-    else:
-      self.STEER_MAX = 2047
+    elif CP.carFingerprint == CAR.SUBARU_FORESTER:
+      # the EPS slews torque at about 1300 counts/s (bench rack); a faster command only saturates its ramp.
+      # The down rate stays at the panda's: over the driver limit it blocks any frame that drops by less
+      self.STEER_DELTA_UP = 26
 
   THROTTLE_MIN = 808
   THROTTLE_MAX = 3400
@@ -68,7 +71,8 @@ class SubaruFlags(IntFlag):
   # Static flags
   GLOBAL_GEN2 = 4
 
-  # Cars that temporarily fault when steering angle rate is greater than some threshold.
+  # Cars whose EPS temporarily faults when the steering angle rate is greater than some threshold, and when
+  # LKAS_Request is held above ~92 deg without the driver's torque on the wheel.
   # Appears to be all torque-based cars produced around 2019 - present
   STEER_RATE_LIMITED = 8
   PREGLOBAL = 16
