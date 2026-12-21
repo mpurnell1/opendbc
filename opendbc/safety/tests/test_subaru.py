@@ -765,6 +765,17 @@ class TestSubaruGen1AngleLongitudinalCameraEchoSafety(TestSubaruGen1AngleLongitu
                            SUBARU_MAIN_BUS: [SubaruMsg.Brake_Status, SubaruMsg.Throttle]}
 
 
+class TestSubaruGen2SwappedHarnessStockLongitudinalSafety(TestSubaruStockLongitudinalSafetyBase):
+  SAFETY_PARAM = SubaruSafetyFlags.SWAPPED_HARNESS
+  TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {}
+  FWD_BLACKLISTED_ADDRS = {}
+
+  def _lkas_button_msg(self, lkas_pressed=False, lkas_hud=0):
+    values = {"LKAS_Dash_State": 2 if lkas_pressed else lkas_hud}
+    return self.packer.make_can_msg_safety("ES_LKAS_State", SUBARU_ALT_BUS, values)
+
+
 class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafetyBase):
   """A gen2 car with the harness's CAN pairs swapped: the powertrain bus crosses the relay where gen1's main bus does,
   and the steering bus is the tap."""
@@ -789,6 +800,13 @@ class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafet
       for name, bus in self.RX_CHECK_MSGS:
         self.assertTrue(self._rx(self.packer.make_can_msg_safety(name, bus, {"COUNTER": counter})), name)
     self.assertTrue(self.safety.safety_config_valid())
+
+
+class TestSubaruGen2SwappedHarnessLongitudinalNoEchoSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
+  _safety_param_sp = 0
+  TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS]] + long_tx_msgs(SUBARU_MAIN_BUS)
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status)}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status]}
 
 
 class TestSubaruGen2SwappedHarnessTurboGasSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
@@ -832,6 +850,13 @@ class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruGen2SwappedHarness
     for gas, allowed in ((self.MAX_GAS, True), (self.MAX_GAS + 1, False)):
       msg = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": gas})
       self.assertEqual(allowed, self._tx(msg))
+
+
+class TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety(TestSubaruGen2SwappedHarnessCameraBrakeSafety):
+  _safety_param_sp = 0
+  TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS], [SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS], [SubaruMsg.ES_Status, SUBARU_MAIN_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_Distance, SubaruMsg.ES_Distance_2, SubaruMsg.ES_Status)}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_Distance, SubaruMsg.ES_Distance_2, SubaruMsg.ES_Status]}
 
 class TestSubaruReleaseSafety(unittest.TestCase):
   def test_angle_commands_blocked(self):
