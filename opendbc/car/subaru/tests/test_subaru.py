@@ -16,7 +16,7 @@ from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 import numpy as np
 from opendbc.car.lateral import MAX_LATERAL_ACCEL
-from opendbc.car.subaru.carcontroller import get_safety_CP
+from opendbc.car.subaru.carcontroller import CAMERA_RELEASE_HOLD, CAMERA_RELEASE_RATE, get_safety_CP
 from opendbc.car.subaru.carstate import CarState
 from opendbc.car.subaru.interface import CarInterface
 from opendbc.car.subaru.values import CAR
@@ -549,6 +549,34 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     # and no throttle against the camera's brake
     assert {int.from_bytes(s[a][2:4], "little") & 0x1FFF for s in sent[3:] for a in (0x221, 0x22c)} == {CarControllerParams.THROTTLE_MIN}
     assert int.from_bytes(sent[1][0x221][2:4], "little") & 0x1FFF > CarControllerParams.THROTTLE_INACTIVE
+
+  def test_camera_brake_release(self):
+    fingerprint = {**self.FINGERPRINT, 2: {0x22b: 8}}
+    car = "SUBARU_CROSSTREK_2025"
+    CP = interfaces[car].get_params(car, fingerprint, [], alpha_long=True, is_release=False, docs=False)
+    CP_SP = interfaces[car].get_params_sp(CP, car, fingerprint, [], alpha_long=True, is_release_sp=False, docs=False)
+    CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
+    ci, packer = interfaces[car](CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
+    CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=1.0)).as_reader()
+    throttle = []
+    for frame in range(800):
+      pressure = 30 if 50 <= frame < 150 else 0
+      camera = {"ES_Brake": {"Brake_Pressure": pressure, "Cruise_Brake_Active": int(pressure > 0)}, "ES_Distance": {}, "ES_Distance_2": {}, "ES_Status": {}}
+      frames = [CanData(*packer.make_can_msg(name, 2, {"COUNTER": frame % 16, **values})) for name, values in camera.items()]
+      frames.append(CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1})))
+      ci.update([(0, frames)])
+      ci.CS.out.vEgo = 20.0
+      ci.CS.out.standstill = False
+      sent = {addr: dat for addr, dat, bus in ci.apply(CC, structs.CarControlSP(), 0)[1] if bus == 0}
+      if 0x221 in sent:
+        throttle.append(int.from_bytes(sent[0x221][2:4], "little") & 0x1FFF)
+    released = 150
+    free = throttle[released - 101]
+    assert free > CarControllerParams.THROTTLE_INACTIVE + 400
+    assert set(throttle[released - 100:released + round(CAMERA_RELEASE_HOLD / DT_CTRL) - 1]) == {CarControllerParams.THROTTLE_MIN}
+    one_second_open = released + round((CAMERA_RELEASE_HOLD + 1.0) / DT_CTRL) - 1
+    assert abs(throttle[one_second_open] - (CarControllerParams.THROTTLE_INACTIVE + CAMERA_RELEASE_RATE)) <= 5
+    assert throttle[-1] == free
 
   def test_tap_bus_reads(self):
     ci, packer = self._interface("SUBARU_OUTBACK")
