@@ -614,6 +614,7 @@ _CROSSTREK_2025_LONG: dict = {
   "THROTTLE_STEP_V": [0, 319],
   "RPM_GAIN_UP_BP": [8.0, 11.0, 14.0, 17.0, 20.0, 23.5, 27.0],  # m/s
   "RPM_GAIN_UP_V": [362, 440, 616, 889, 1077, 1196, 1373],
+  "RPM_GAIN_DOWN": 200,
 }
 
 # FB25D 2.5L on 2021-23 Crosstrek Sport/Limited (holds ~250-300 RPM lower than 2.0L at highway speed).
