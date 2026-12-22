@@ -45,8 +45,6 @@ _CROSSTREK_LONG: dict = {
   # m/s^2 from rest and only +0.77 at 65 mph, which is why hills felt dead.
   # The panda evaluates this same curve one m/s further along, so a command clipped here is always
   # inside what the safety model will accept rather than sitting exactly on its edge.
-  "THROTTLE_MAX_BP": [0.0,  15.0, 29.0],  # m/s
-  "THROTTLE_MAX_V": [2618, 3514, 4250],  # counts
 
   # Throttle and CVT RPM required to hold speed (2.0L FB20D: 2020-22 Impreza, 2020-23 Crosstrek).
   "THROTTLE_HOLD_BP": [0.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0],
@@ -139,6 +137,8 @@ _CROSSTREK_LONG: dict = {
   # in principle - mass and torque-converter creep decide how hard a car must be held against its
   # own idle - so a heavier model may want more. Peers differ widely: vw -0.55, honda bosch -4.0.
   "STOP_ACCEL": -2.0,                   # m/s^2
+  "THROTTLE_MAX_BP": [0.0, 2.35, 4.0, 5.35, 15.8, 26.25, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 2752, 2781, 2937, 3556, 4100, 4100],
 }
 
 
@@ -516,6 +516,8 @@ _FORESTER_LONG: dict = {
   # adding brake for decelerations the closed throttle already covered.
   "THR_DECEL_BP": [0.0,  1.0,  3.0,   5.0,   7.0,   9.0,   12.0,  16.0,  20.0,  24.0,  28.0],
   "THR_DECEL_V": [0.22, 0.05, -0.37, -0.47, -0.65, -0.71, -0.63, -0.55, -0.49, -0.47, -0.51],
+  "THROTTLE_MAX_BP": [0.0, 13.2, 16.5, 17.0, 19.0, 20.15, 26.25, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 3402, 3402, 3432, 3626, 3784, 4100, 4100],
 }
 
 # Stock EyeSight's own commands. From 8 to 21 m/s the throttle hold, its gain and the closed-throttle
@@ -541,14 +543,14 @@ _ASCENT_LONG: dict = {
   # one on 6% of an Ascent's cruise frames and above this one on 1%; under stock the counts between the two never made
   # 2.0 m/s^2 (34 cars), and these tables put the curve at 1.9 at most on a flat road.
   "THROTTLE_MAX": 5000,
-  "THROTTLE_MAX_BP": [0.0, 9.0, 36.0],  # m/s
-  "THROTTLE_MAX_V": [2618, 3600, 5000],
   # The brake's own deceleration against its counts over 255 s of steady braking on a 2020 Ascent, stock and
   # openpilot, grade and the closed throttle's share removed: the shared line to about 430 counts, then weaker,
   # -2.93 m/s^2 at 592. 700 is the panda's cap for this car (safety/modes/subaru.h), under the 729 stock reaches.
   "BRAKE_MAX": 700,
   "BRAKE_LOOKUP_BP": [-3.35, -2.25, 0.0],  # m/s^2
   "BRAKE_LOOKUP_V": [700, 435, 0],
+  "THROTTLE_MAX_BP": [0.0, 9.0, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 3600, 5000],
 }
 
 # Stock EyeSight's own commands on a 2023 Forester, grade corrected, to 18 m/s: the throttle hold is the
@@ -562,6 +564,8 @@ _FORESTER_2022_LONG: dict = {
   "THROTTLE_GAIN_V": [480, 530, 620, 760, 880, 780],
   "RPM_GAIN_UP_V": [210, 290, 400, 510, 560, 700],
   "THR_DECEL_V": [0.22, 0.05, -0.08, -0.12, -0.18, -0.25, -0.25, -0.23, -0.22, -0.25, -0.25],
+  "THROTTLE_MAX_BP": [0.0, 15.0, 29.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 3514, 4250],
 }
 
 # 2020-22 Outback and Legacy split by engine FW across 47 public cars (no pitch):
@@ -576,6 +580,8 @@ _OUTBACK_GEN2_LONG: dict = {
   "THROTTLE_GAIN_V": [480, 615, 600, 895, 850, 900],
   "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.35],
   "THR_DECEL_V": [0.22, 0.05, -0.10, -0.22, -0.40, -0.40, -0.33, -0.28, -0.30, -0.32, -0.35],
+  "THROTTLE_MAX_BP": [0.0, 15.0, 29.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 3514, 4250],
 }
 
 _OUTBACK_GEN2_XT_LONG: dict = {
@@ -583,8 +589,8 @@ _OUTBACK_GEN2_XT_LONG: dict = {
   "THROTTLE_HOLD_V": [1818, 2120, 2160, 2200, 2275, 2510, 2540, 2665, 2850, 2870, 3010, 3025, 3040, 3160, 3265, 3550, 3725],
   "RPM_HOLD_V": [600, 1080, 1095, 1105, 1110, 1173, 1183, 1214, 1292, 1450, 1553, 1566, 1673, 1776, 1881, 2053, 2161],
   "THROTTLE_MAX": 5000,
-  "THROTTLE_MAX_BP": [0.0, 9.0, 36.0],  # m/s
-  "THROTTLE_MAX_V": [2618, 3600, 5000],
+  "THROTTLE_MAX_BP": [0.0, 3.7, 4.0, 4.55, 9.1, 11.1, 16.5, 17.05, 19.0, 21.0, 22.45, 23.8, 25.0, 27.05, 31.0, 34.25, 35.0, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 3019, 3030, 3114, 3605, 3705, 3705, 3788, 3899, 4107, 4297, 4363, 4375, 4515, 4545, 4731, 4770, 4912],
 }
 OUTBACK_TURBO_ENGINE_FW_BYTES = (b'\x2c\xa0', b'\x2c\xa2')
 
@@ -597,6 +603,8 @@ _ASCENT_2023_LONG: dict = {
   **_ASCENT_LONG,
   "THROTTLE_HOLD_V": [1818, 2085, 2185, 2265, 2305, 2345, 2355, 2385, 2476, 2550, 2676, 2789, 2927, 3081, 3345],
   "THROTTLE_GAIN_V": [848, 663, 660, 815, 1180, 1120, 1120, 1125],
+  "THROTTLE_MAX_BP": [0.0, 9.0, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 3600, 5000],
 }
 
 # A 2025 Impreza, from 7 minutes (439 s) of steady stock cruise with the grade removed across two routes, 7 to 28 m/s
@@ -615,6 +623,8 @@ _CROSSTREK_2025_LONG: dict = {
   "RPM_GAIN_UP_BP": [8.0, 11.0, 14.0, 17.0, 20.0, 23.5, 27.0],  # m/s
   "RPM_GAIN_UP_V": [362, 440, 616, 889, 1077, 1196, 1373],
   "RPM_GAIN_DOWN": 200,
+  "THROTTLE_MAX_BP": [0.0, 1.05, 2.0, 4.05, 6.0, 6.25, 15.8, 23.65, 24.5, 28.2, 29.85, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2590, 2590, 2607, 2857, 2966, 2991, 3556, 3965, 3965, 4056, 4100, 4100],
 }
 
 # FB25D 2.5L on 2021-23 Crosstrek Sport/Limited (holds ~250-300 RPM lower than 2.0L at highway speed).
@@ -631,6 +641,8 @@ _CROSSTREK_25_LONG: dict = {
   "RPM_GAIN_UP_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],  # m/s
   "RPM_GAIN_UP_V": [115, 285, 495, 770, 1090, 1365, 1460],
   "RPM_GAIN_DOWN": 150,
+  "THROTTLE_MAX_BP": [0.0, 2.15, 4.0, 5.65, 15.8, 26.25, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 2740, 2757, 2955, 3556, 4100, 4100],
 }
 
 # 2017-19 Impreza and 2018-19 Crosstrek (2.0L FB20D).
@@ -646,6 +658,8 @@ _IMPREZA_LONG: dict = {
   "THROTTLE_STEP_V": [0, 50, 225, 195, 0],
   "RPM_GAIN_UP_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],  # m/s
   "RPM_GAIN_UP_V": [180, 460, 555, 720, 970, 1310, 1950],
+  "THROTTLE_MAX_BP": [0.0, 1.0, 4.25, 6.5, 7.25, 8.0, 15.8, 18.65, 21.05, 22.55, 25.3, 27.25, 29.0, 31.1, 33.75, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 2618, 2739, 2775, 2944, 3095, 3556, 3700, 3701, 3733, 3841, 3885, 3933, 4051, 4097, 4100],
 }
 
 # A 2019 Outback 3.6R, from 12 minutes of stock cruise with the grade removed (34 of driving, to 28 m/s):
@@ -661,8 +675,6 @@ _IMPREZA_LONG: dict = {
 _OUTBACK_H6_LONG: dict = {
   **_FORESTER_LONG,
   "THROTTLE_MAX": 4590,
-  "THROTTLE_MAX_BP": [3.0, 8.0, 15.5],  # m/s
-  "THROTTLE_MAX_V": [2618, 4090, 4590],
   "THROTTLE_HOLD_BP": [0.0, 4.25, 6.75, 9.5, 11.0, 13.0, 15.0, 16.0, 18.0, 20.0, 22.0, 24.0, 28.0, 31.0],
   "THROTTLE_HOLD_V": [1818, 1915, 2065, 2170, 2220, 2232, 2340, 2400, 2480, 2715, 2850, 2970, 3060, 3130],
   "RPM_HOLD_BP": [0.0, 8.0, 10.0, 20.0, 23.0, 25.0, 27.0, 29.0, 31.0, 33.0, 35.0, 37.0],
@@ -674,11 +686,15 @@ _OUTBACK_H6_LONG: dict = {
   "RPM_GAIN_UP_BP": [3.0, 5.5, 9.5, 13.25, 18.5, 25.75],  # m/s
   "RPM_GAIN_UP_V": [210, 330, 290, 450, 870, 960],
   "THR_DECEL_V": [0.22, 0.05, -0.45, -0.50, -0.65, -0.80, -0.63, -0.55, -0.49, -0.47, -0.51],
+  "THROTTLE_MAX_BP": [3.0, 8.0, 15.5],  # m/s
+  "THROTTLE_MAX_V": [2618, 4090, 4590],
 }
 # 2017-18 Forester matches 2019-21 throttle hold, but holds ~100-150 higher RPM above 18 m/s.
 _FORESTER_PREGLOBAL_LONG: dict = {
   **_FORESTER_LONG,
   "RPM_HOLD_V": [600, 1066, 1095, 1116, 1152, 1200, 1275, 1390, 1495, 1590, 1705, 1810, 1910, 2020, 2156, 2326, 2452],
+  "THROTTLE_MAX_BP": [0.0, 13.2, 16.5, 17.0, 19.0, 20.15, 26.25, 36.0],  # m/s
+  "THROTTLE_MAX_V": [2618, 3402, 3402, 3432, 3626, 3784, 4100, 4100],
 }
 OUTBACK_H6_ENGINE_FW = (b'\xc4\xa3\x40\x40\x07', b'\xb4\x2b\x40\x70\x07')
 IMPREZA_2020_ENGINE_25_BYTE = 0x22
@@ -688,10 +704,15 @@ IMPREZA_2020_ENGINE_25_BYTE = 0x22
 _OUTBACK_25_LONG: dict = {
   **_FORESTER_LONG,
   "THROTTLE_HOLD_V": [1818, 1876, 1958, 1980, 2030, 2030, 2110, 2180, 2245, 2245, 2310, 2374, 2492, 2608, 2751, 2812, 2825],
-  "THROTTLE_GAIN_V": [480, 615, 600, 895, 1250, 1550],
+  "THROTTLE_GAIN_BP": [1.5, 3.0, 5.5, 8.0, 11.0, 15.5, 21.5],  # m/s
+  "THROTTLE_GAIN_V": [410, 440, 615, 600, 895, 1250, 1550],
+  "THROTTLE_STEP_BP": [1.5, 3.0, 5.5, 8.0, 11.0, 15.5],  # m/s
+  "THROTTLE_STEP_V": [0, 173, 222, 447, 300, 0],
   "THR_DECEL_V": [0.22, 0.15, -0.17, -0.21, -0.31, -0.33, -0.34, -0.35, -0.33, -0.37, -0.39],
   "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
   "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.33, 0.34, 0.35, 0.33, 0.37, 0.39],
+  "THROTTLE_MAX_BP": [2.0, 5.0, 29.0],  # m/s
+  "THROTTLE_MAX_V": [2550, 2916, 4250],
 }
 
 LONG_TUNE: dict = {
