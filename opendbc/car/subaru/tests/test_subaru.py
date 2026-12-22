@@ -532,11 +532,22 @@ class TestSubaruLongHold(unittest.TestCase):
                        "RPM_GAIN_UP_BP", "RPM_GAIN_UP_V", "THR_DECEL_V"}
 
   def test_forester_long_tables(self):
-    forester, crosstrek = long_tune("SUBARU_FORESTER"), long_tune("SUBARU_IMPREZA_2020")
+    forester, crosstrek = values._FORESTER_LONG, values._CROSSTREK_LONG
     for key in self.FORESTER_MEASURED:
       assert forester[key] != crosstrek[key], key
-    for key in set(crosstrek) - self.FORESTER_MEASURED - {"THROTTLE_MAX_BP", "THROTTLE_MAX_V"}:
+    for key in set(crosstrek) - self.FORESTER_MEASURED - {"THROTTLE_MAX_BP", "THROTTLE_MAX_V", "THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V"}:
       assert forester[key] == crosstrek[key], key
+
+  def test_forester_2019_tables(self):
+    assert long_tune("SUBARU_FORESTER") == values._FORESTER_2019_LONG
+    cars = (("SUBARU_FORESTER", 0), ("SUBARU_ASCENT", 0), ("SUBARU_IMPREZA", 0), ("SUBARU_IMPREZA_2020", 0), ("SUBARU_IMPREZA_2020", SubaruFlags.ENGINE_25))
+    for car, flags in cars:
+      tune = long_tune(car, flags)
+      for key in ("THROTTLE_HOLD", "RPM_HOLD", "THROTTLE_GAIN", "THROTTLE_STEP", "RPM_GAIN_UP", "THR_DECEL", "THROTTLE_DECEL_FLOOR"):
+        assert len(tune[key + "_BP"]) == len(tune[key + "_V"]) and tune[key + "_BP"] == sorted(tune[key + "_BP"]), (car, key)
+      for v in (9.0, 12.0, 16.0, 20.0, 24.0, 28.0):
+        floor_at = np.interp(v, tune["THROTTLE_DECEL_FLOOR_BP"], tune["THROTTLE_DECEL_FLOOR_V"])
+        assert abs(floor_at + np.interp(v, tune["THR_DECEL_BP"], tune["THR_DECEL_V"])) < 1e-6, (car, v)
 
   def test_impreza_long_tables(self):
     impreza = long_tune("SUBARU_IMPREZA")
@@ -550,7 +561,7 @@ class TestSubaruLongHold(unittest.TestCase):
         assert len(tune[key + "_BP"]) == len(tune[key + "_V"]) and tune[key + "_BP"] == sorted(tune[key + "_BP"]), key
 
   def test_forester_preglobal_rpm_hold(self):
-    pre, forester = long_tune("SUBARU_FORESTER_PREGLOBAL"), long_tune("SUBARU_FORESTER")
+    pre, forester = long_tune("SUBARU_FORESTER_PREGLOBAL"), values._FORESTER_LONG
     assert pre["RPM_HOLD_V"] != forester["RPM_HOLD_V"]
     assert len(pre["RPM_HOLD_V"]) == len(forester["RPM_HOLD_V"])
     assert np.interp(28.0, pre["RPM_HOLD_BP"], pre["RPM_HOLD_V"]) > np.interp(28.0, forester["RPM_HOLD_BP"], forester["RPM_HOLD_V"])
@@ -573,7 +584,7 @@ class TestSubaruLongHold(unittest.TestCase):
     ascent, crosstrek = long_tune("SUBARU_ASCENT"), long_tune("SUBARU_IMPREZA_2020")
     measured = {"THROTTLE_HOLD_BP", "THROTTLE_HOLD_V", "RPM_HOLD_BP", "RPM_HOLD_V", "THROTTLE_GAIN_BP", "THROTTLE_GAIN_V",
                 "THROTTLE_STEP_BP", "THROTTLE_STEP_V", "RPM_GAIN_UP_BP", "RPM_GAIN_UP_V", "THR_DECEL_V",
-                "THROTTLE_MAX_BP", "THROTTLE_MAX_V"}
+                "THROTTLE_MAX_BP", "THROTTLE_MAX_V", "THROTTLE_DECEL_FLOOR_V"}
     for key in measured:
       assert ascent[key] != crosstrek[key], key
     CP = interfaces["SUBARU_ASCENT"].get_params("SUBARU_ASCENT", dict.fromkeys(range(7), {}), [], alpha_long=True, is_release=False, docs=False)
@@ -591,7 +602,7 @@ class TestSubaruLongHold(unittest.TestCase):
       assert len(ascent[key + "_BP"]) == len(ascent[key + "_V"]) and ascent[key + "_BP"] == sorted(ascent[key + "_BP"]), key
 
   def test_forester_2022_long_tables(self):
-    forester_2022, forester = long_tune("SUBARU_FORESTER_2022"), long_tune("SUBARU_FORESTER")
+    forester_2022, forester = long_tune("SUBARU_FORESTER_2022"), values._FORESTER_LONG
     measured = {"THROTTLE_HOLD_V", "RPM_HOLD_V", "THROTTLE_GAIN_V", "RPM_GAIN_UP_V", "THR_DECEL_V"}
     for key in measured:
       assert forester_2022[key] != forester[key], key
@@ -869,11 +880,11 @@ class TestSubaruOutbackEngines(unittest.TestCase):
       assert CarControllerParams(other).THROTTLE_MAX == CarControllerParams.THROTTLE_MAX
     # the 2015-17 2.5i keeps the Forester's tune; the 2018-19 2.5i's is test_outback_25_tune
     other = self._params(b'\xb4"@p\x07', "SUBARU_OUTBACK_PREGLOBAL")
-    assert long_tune(other.carFingerprint, other.flags) == long_tune("SUBARU_FORESTER")
+    assert long_tune(other.carFingerprint, other.flags) == values._FORESTER_LONG
 
   def test_outback_25_tune(self):
     other = self._params(b'\xc4"@0\x07', "SUBARU_OUTBACK_PREGLOBAL_2018")
-    outback, forester = long_tune(other.carFingerprint, other.flags), long_tune("SUBARU_FORESTER")
+    outback, forester = long_tune(other.carFingerprint, other.flags), values._FORESTER_LONG
     measured = {"THR_DECEL_V", "THROTTLE_GAIN_V", "THROTTLE_HOLD_V"}
     floor = {"THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V"}
     own = {"THROTTLE_GAIN_BP", "THROTTLE_STEP_BP", "THROTTLE_STEP_V", "THROTTLE_MAX_BP", "THROTTLE_MAX_V"}
@@ -980,10 +991,11 @@ class TestSubaruThrottleShapes(unittest.TestCase):
     v = 20.0
     hold = np.interp(v, tune["THROTTLE_HOLD_BP"], tune["THROTTLE_HOLD_V"])
     self._drive(ci, packer, parser, v, 0.0)
-    thr, brake = self._drive(ci, packer, parser, v, -0.5)
-    assert thr == int(round(hold - 0.5 / 0.7 * (hold - CarControllerParams.THROTTLE_MIN)))
+    floor = float(np.interp(v, tune["THROTTLE_DECEL_FLOOR_BP"], tune["THROTTLE_DECEL_FLOOR_V"]))
+    thr, brake = self._drive(ci, packer, parser, v, -floor / 2)
+    assert thr == int(round(hold - 0.5 * (hold - CarControllerParams.THROTTLE_MIN)))
     assert brake == 0
-    assert self._drive(ci, packer, parser, v, -0.7)[0] == CarControllerParams.THROTTLE_MIN
+    assert self._drive(ci, packer, parser, v, -floor)[0] == CarControllerParams.THROTTLE_MIN
     # below 8 m/s any deceleration at all closes it, as stock does
     assert self._drive(ci, packer, parser, 6.0, -0.2)[0] == CarControllerParams.THROTTLE_MIN
 

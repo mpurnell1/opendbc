@@ -50,38 +50,28 @@ _CROSSTREK_LONG: dict = {
   "THROTTLE_HOLD_BP": [0.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0],
   "THROTTLE_HOLD_V": [1818, 1960, 2060, 2160, 2240, 2330, 2360, 2410, 2465, 2550, 2620, 2660, 2795, 2930, 2955, 2985],
   "THROTTLE_GAIN_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],  # m/s
-  "THROTTLE_GAIN_V": [355, 520, 680, 880, 900, 890, 850],
+  "THROTTLE_GAIN_V": [355, 520, 680, 880, 900, 1313, 1503],
   "THROTTLE_STEP_BP": [3.0, 5.5, 8.0, 11.0, 15.5],  # m/s
   "THROTTLE_STEP_V": [225, 160, 100, 55, 0],  # counts, reached once the request passes THROTTLE_STEP_FULL_AT
-  # Stock closes the throttle entirely for any deceleration below 8 m/s, and from 8 m/s up its cut
-  # reaches the engine-brake floor by -0.7 m/s^2 (subaru-forester-long-gains.md), so the cut is
-  # the span from hold to floor divided by this acceleration. A flat gain left 1000 to 1700
-  # counts open at highway speed and the brake made up the difference.
-  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 11.0],  # m/s
-  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.7],  # m/s^2 at which the throttle reaches the floor
+  # Stock closes the throttle entirely for any deceleration below 8 m/s, and from 9 m/s up has it closed by the
+  # deceleration the closed throttle makes (THR_DECEL_V), braking only beyond that.
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.3, 0.27, 0.24, 0.24, 0.3, 0.35],  # m/s^2 at which the throttle reaches the floor
   # Fraction of the throttle-above-idle kept while a deceleration is requested. Below about 1 m/s
   # the hold table and the torque converter together drive the car forward against its own brake,
   # delivering 17% of the request. Ramped out entirely by 3 m/s, where delivery is already 83-85%.
   "THR_DECEL_CUT_BP": [1.0, 3.0],  # m/s
   "THR_DECEL_CUT_V": [0.0, 1.0],
-  # Deceleration the closed throttle makes on its own, per speed. Measured from 3822 coastdown
-  # samples - driver off both pedals, cruise and openpilot long off - which is the only way to
-  # observe it: this controller never coasts, since the brake engages the moment the throttle
-  # floors, so no closed-throttle zero-brake sample exists in its own data. Gravity is removed by
-  # ADDING g*sin(pitch), because aEgo carries -g*sin (slope of aEgo on g*sin(pitch) = -1.04).
-  #   v m/s     1     3     5     7     9    12    16    20    24    28
-  #   a       +.21  -.24  -.28  -.33  -.40  -.44  -.44  -.52  -.55  -.62
-  # The old table asserted -0.65 from 5 m/s up. Engine braking does not reach that until ~27 m/s,
-  # so between 5 and 20 m/s the brake was being credited up to 0.37 m/s^2 the throttle never
-  # produced, and 171 counts per m/s^2 of brake was withheld - worst in the 11-25 mph band where a
-  # stop is approached. That is the same double-count defect as before, in the other direction.
+  # Deceleration the closed throttle makes on its own, per speed: the car's G_Sensor with the driver off both pedals
+  # and cruise off, over comma's public segments from 9 m/s up (14 cars). Below that, a coastdown with gravity taken
+  # from the device's pitch.
   "THR_DECEL_BP": [0.0,  1.0,  3.0,   5.0,   7.0,   9.0,   12.0,  16.0,  20.0,  24.0,  28.0],
-  "THR_DECEL_V": [0.25, 0.21, -0.24, -0.28, -0.33, -0.40, -0.44, -0.44, -0.52, -0.55, -0.62],
+  "THR_DECEL_V": [0.25, 0.21, -0.24, -0.28, -0.33, -0.3, -0.27, -0.24, -0.24, -0.3, -0.35],
   # Cruise_RPM and Cruise_Throttle are a coupled pair: retune both together or neither.
   "RPM_HOLD_BP": [0.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0],
   "RPM_HOLD_V": [600, 1070, 1110, 1160, 1200, 1240, 1300, 1385, 1430, 1500, 1640, 1800, 2000, 2210, 2370, 2435],
   "RPM_GAIN_UP_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],  # m/s
-  "RPM_GAIN_UP_V": [275, 440, 555, 785, 915, 1180, 1800],
+  "RPM_GAIN_UP_V": [275, 440, 555, 785, 915, 1874, 2414],
   "RPM_GAIN_DOWN": 100,
   # The DOWN limit stops the ratio request collapsing in a step; stock respects it 99% of the time
   # and never exceeds it while decelerating hard, so it cannot blunt a real deceleration. The UP
@@ -438,6 +428,8 @@ class CAR(Platforms):
 # All the tables come from the same frames; swap them together.
 _FORESTER_LONG: dict = {
   **_CROSSTREK_LONG,
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 11.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.7],
   "THROTTLE_HOLD_BP": [0.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0],
   "THROTTLE_HOLD_V": [1818, 1876, 1958, 1980, 2119, 2157, 2267, 2467, 2608, 2636, 2701, 2765, 2883, 2999, 3142, 3203, 3216],
   "RPM_HOLD_BP": [0.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0],
@@ -472,18 +464,21 @@ _FORESTER_LONG: dict = {
 # read the hold about 370 counts high on a hilly route: the RPM pair, the step, the low-speed gains, and
 # the hold above 21 m/s as the public shape moved down to meet the measured one.
 _ASCENT_LONG: dict = {
+  # Stock EyeSight's commands on comma's public segments, with the car's own G_Sensor as the flat-road acceleration
+  # (it reads dv/dt plus gravity along the road, so no device pitch is involved): 33 cars, the hold pair, the gains
+  # from 13 m/s and the closed-throttle deceleration from 5 m/s.
   **_CROSSTREK_LONG,
   "THROTTLE_HOLD_BP": [0.0, 8.0, 11.0, 13.0, 15.0, 17.0, 19.0, 21.0, 23.0, 25.0, 27.0, 29.0, 31.0, 34.0, 39.0],
-  "THROTTLE_HOLD_V": [1818, 2000, 2100, 2180, 2220, 2260, 2270, 2300, 2391, 2465, 2591, 2704, 2842, 2996, 3260],
+  "THROTTLE_HOLD_V": [1818, 2000, 2170, 2403, 2525, 2578, 2578, 2694, 2758, 2758, 2919, 2990, 3135, 3303, 3721],
   "RPM_HOLD_BP": [0.0, 8.0, 11.0, 13.0, 15.0, 17.0, 19.0, 21.0, 23.0, 25.0, 27.0, 29.0, 31.0, 34.0, 39.0],
-  "RPM_HOLD_V": [600, 1134, 1210, 1233, 1279, 1313, 1359, 1389, 1456, 1591, 1784, 1859, 2057, 2267, 2446],
+  "RPM_HOLD_V": [600, 1130, 1130, 1261, 1338, 1345, 1362, 1463, 1535, 1643, 1798, 1871, 2029, 2222, 2533],
   "THROTTLE_GAIN_BP": [1.5, 4.25, 6.75, 9.5, 13.25, 18.5, 25.75, 36.0],  # m/s
-  "THROTTLE_GAIN_V": [848, 663, 881, 800, 980, 1050, 1100, 1125],
+  "THROTTLE_GAIN_V": [848, 663, 881, 800, 1169, 1424, 2117, 2482],
   "THROTTLE_STEP_BP": [1.5, 4.25, 6.75, 9.5, 13.25],  # m/s
   "THROTTLE_STEP_V": [319, 83, 112, 80, 0],
   "RPM_GAIN_UP_BP": [5.5, 11.75, 22.75],  # m/s
-  "RPM_GAIN_UP_V": [397, 680, 824],
-  "THR_DECEL_V": [0.25, 0.21, 0.0, 0.0, 0.0, -0.05, -0.05, -0.10, -0.15, -0.20, -0.25],
+  "RPM_GAIN_UP_V": [397, 964, 1676],
+  "THR_DECEL_V": [0.25, 0.21, 0.0, -0.18, -0.25, -0.24, -0.2, -0.19, -0.19, -0.19, -0.29],
   # The panda's Ascent curve (SUBARU_ASCENT_MAX_GAS_LOOKUP, safety/modes/subaru.h). Stock EyeSight is above the shared
   # one on 6% of an Ascent's cruise frames and above this one on 1%; under stock the counts between the two never made
   # 2.0 m/s^2 (34 cars), and these tables put the curve at 1.9 at most on a flat road.
@@ -496,6 +491,26 @@ _ASCENT_LONG: dict = {
   "BRAKE_LOOKUP_V": [700, 435, 0],
   "THROTTLE_MAX_BP": [0.0, 9.0, 36.0],  # m/s
   "THROTTLE_MAX_V": [2618, 3600, 5000],
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.24, 0.2, 0.19, 0.19, 0.19, 0.29],
+}
+
+# 2019-21 Forester. Stock EyeSight's commands on 36 of comma's public cars, with the car's own G_Sensor as the flat-road
+# acceleration (it reads dv/dt plus gravity along the road, so no device pitch is involved): the hold pair, the gains
+# from 8 m/s, the step and the closed-throttle deceleration from 5 m/s. _FORESTER_LONG stays as the base the other
+# platforms inherit.
+_FORESTER_2019_LONG: dict = {
+  **_FORESTER_LONG,
+  "THROTTLE_HOLD_V": [1818, 1818, 1831, 1949, 2133, 2205, 2414, 2507, 2529, 2663, 2714, 2773, 2850, 2960, 2990, 3099, 3250],
+  "RPM_HOLD_V": [600, 1023, 1023, 1032, 1053, 1076, 1147, 1213, 1213, 1361, 1467, 1586, 1713, 1912, 2016, 2183, 2530],
+  "THROTTLE_GAIN_V": [480, 615, 666, 855, 1293, 1359, 1460],
+  "RPM_GAIN_UP_V": [210, 330, 433, 505, 850, 1273, 1525],
+  "THROTTLE_STEP_V": [173, 222, 318, 352, 0],
+  "THR_DECEL_V": [0.22, 0.05, -0.37, -0.31, -0.49, -0.47, -0.41, -0.4, -0.39, -0.41, -0.47],
+  "THROTTLE_GAIN_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],
+  "RPM_GAIN_UP_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.47, 0.41, 0.4, 0.39, 0.41, 0.47],
 }
 
 # Stock EyeSight's own commands on a 2023 Forester, grade corrected, to 18 m/s: the throttle hold is the
@@ -515,37 +530,49 @@ _FORESTER_2022_LONG: dict = {
 
 # FB25D 2.5L on 2021-23 Crosstrek Sport/Limited (holds ~250-300 RPM lower than 2.0L at highway speed).
 _CROSSTREK_25_LONG: dict = {
+  # Stock EyeSight's commands on comma's public segments, with the car's own G_Sensor as the flat-road acceleration
+  # (it reads dv/dt plus gravity along the road, so no device pitch is involved): 10 cars, the gains from 21.5 m/s and
+  # the closed-throttle deceleration from 9 m/s.
   **_CROSSTREK_LONG,
   "THROTTLE_HOLD_BP": [0.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0],
   "THROTTLE_HOLD_V": [1818, 1875, 1980, 2040, 2100, 2160, 2215, 2260, 2350, 2515, 2640, 2655, 2665, 2760, 2905, 3015, 3045],
   "RPM_HOLD_BP": [0.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0],
   "RPM_HOLD_V": [600, 1050, 1075, 1085, 1105, 1120, 1130, 1185, 1225, 1270, 1390, 1510, 1600, 1715, 1865, 2090, 2190],
-  "THROTTLE_GAIN_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5],  # m/s
-  "THROTTLE_GAIN_V": [410, 545, 760, 860, 880, 900],
+  "THROTTLE_GAIN_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],  # m/s
+  "THROTTLE_GAIN_V": [410, 545, 760, 860, 880, 1435, 1878],
   "THROTTLE_STEP_BP": [3.0, 5.5, 8.0, 11.0, 15.5],  # m/s
   "THROTTLE_STEP_V": [120, 140, 120, 130, 0],
   "RPM_GAIN_UP_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],  # m/s
-  "RPM_GAIN_UP_V": [115, 285, 495, 770, 1090, 1365, 1460],
+  "RPM_GAIN_UP_V": [115, 285, 495, 770, 1090, 1376, 2350],
   "RPM_GAIN_DOWN": 150,
   "THROTTLE_MAX_BP": [0.0, 2.15, 4.0, 5.65, 15.8, 26.25, 36.0],  # m/s
   "THROTTLE_MAX_V": [2618, 2740, 2757, 2955, 3556, 4100, 4100],
+  "THR_DECEL_V": [0.25, 0.21, -0.24, -0.28, -0.33, -0.3, -0.24, -0.25, -0.27, -0.31, -0.32],
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.3, 0.24, 0.25, 0.27, 0.31, 0.32],
 }
 
 # 2017-19 Impreza and 2018-19 Crosstrek (2.0L FB20D).
 _IMPREZA_LONG: dict = {
+  # Stock EyeSight's commands on comma's public segments, with the car's own G_Sensor as the flat-road acceleration
+  # (it reads dv/dt plus gravity along the road, so no device pitch is involved): 23 cars, the gains from 11 m/s, the
+  # step at 11 m/s and the closed-throttle deceleration from 5 m/s.
   **_CROSSTREK_LONG,
   "THROTTLE_HOLD_BP": [0.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0],
   "THROTTLE_HOLD_V": [1818, 2050, 2060, 2100, 2210, 2300, 2410, 2440, 2475, 2555, 2620, 2650, 2690, 2795, 2835, 2855, 2870],
   "RPM_HOLD_BP": [0.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0],
   "RPM_HOLD_V": [600, 1100, 1100, 1105, 1135, 1175, 1240, 1295, 1335, 1415, 1545, 1635, 1760, 2005, 2225, 2410, 2550],
   "THROTTLE_GAIN_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],  # m/s
-  "THROTTLE_GAIN_V": [415, 360, 525, 655, 680, 620, 650],
+  "THROTTLE_GAIN_V": [415, 360, 525, 596, 1002, 1201, 1668],
   "THROTTLE_STEP_BP": [3.0, 5.5, 8.0, 11.0, 15.5],  # m/s
-  "THROTTLE_STEP_V": [0, 50, 225, 195, 0],
+  "THROTTLE_STEP_V": [0, 50, 225, 328, 0],
   "RPM_GAIN_UP_BP": [3.0, 5.5, 8.0, 11.0, 15.5, 21.5, 29.5],  # m/s
-  "RPM_GAIN_UP_V": [180, 460, 555, 720, 970, 1310, 1950],
+  "RPM_GAIN_UP_V": [180, 460, 555, 773, 1227, 1787, 2762],
   "THROTTLE_MAX_BP": [0.0, 1.0, 4.25, 6.5, 7.25, 8.0, 15.8, 18.65, 21.05, 22.55, 25.3, 27.25, 29.0, 31.1, 33.75, 36.0],  # m/s
   "THROTTLE_MAX_V": [2618, 2618, 2739, 2775, 2944, 3095, 3556, 3700, 3701, 3733, 3841, 3885, 3933, 4051, 4097, 4100],
+  "THR_DECEL_V": [0.25, 0.21, -0.24, -0.19, -0.35, -0.34, -0.29, -0.26, -0.26, -0.31, -0.38],
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.34, 0.29, 0.26, 0.26, 0.31, 0.38],
 }
 
 # A 2019 Outback 3.6R, from 12 minutes of stock cruise with the grade removed (34 of driving, to 28 m/s):
@@ -604,7 +631,7 @@ _OUTBACK_25_LONG: dict = {
 LONG_TUNE: dict = {
   CAR.SUBARU_IMPREZA_2020: dict(_CROSSTREK_LONG),   # 2.0L default; 2.5L selected via ENGINE_25
   CAR.SUBARU_IMPREZA:      dict(_IMPREZA_LONG),
-  CAR.SUBARU_FORESTER:     dict(_FORESTER_LONG),    # hold pair measured, 2021 Forester; the rest inherited
+  CAR.SUBARU_FORESTER:     dict(_FORESTER_2019_LONG),
   CAR.SUBARU_ASCENT:       dict(_ASCENT_LONG),      # hold, gains, step and coastdown measured; the rest inherited
   CAR.SUBARU_OUTBACK_PREGLOBAL_2018: dict(_OUTBACK_25_LONG),  # 3.6R selects _OUTBACK_H6_LONG in long_tune()
   # UNMEASURED - inherited: the pre-global port as the 2018-19 Outback drives it
