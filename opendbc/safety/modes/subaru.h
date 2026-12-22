@@ -237,35 +237,22 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
 }
 
 static LongitudinalLimits subaru_long_limits(void) {
-  // Speed-dependent gas ceiling, which is the limit #3689 asks for before Subaru longitudinal can
-  // be enabled: "the longitudinal limits need to be speed-dependent".
-  //
-  // A flat limit cannot bound acceleration, because the throttle needed merely to HOLD a speed
-  // rises with it - 1818 counts at rest against ~2870 at 65 mph - so the headroom above hold, which
-  // is the part that accelerates, shrinks as speed rises. The old flat 3400 therefore permitted
-  // +3.96 m/s^2 from a standstill while allowing only +0.77 at 65 mph: far too loose where the car
-  // is most able to lunge, and too tight where it needs authority on a grade.
-  //
-  // Each point is the count that yields 2.0 m/s^2 at that speed, from throttle-above-hold regressed
-  // on achieved acceleration on a 2021 Crosstrek. The curve is piecewise-linear and every segment
-  // sits at or below the measured envelope, so no speed in between exceeds 2.0 either.
-  const struct lookup_t SUBARU_MAX_GAS_LOOKUP = {
-    {0.0f, 15.0f, 29.0f},          // m/s
-    {2618.0f, 3514.0f, 4250.0f},   // counts yielding +2.0 m/s^2
+  // Speed-dependent gas ceiling (commaai/opendbc#3689): under 2 m/s^2 on a flat road by the 2021 Forester's hold,
+  // step and gain tables. Two lookups, since one holds three points; each stays flat past its ends.
+  const struct lookup_t SUBARU_MAX_GAS_LOW_LOOKUP = {
+    {0.0f, 4.0f, 8.5f},            // m/s
+    {2618.0f, 2940.0f, 3402.0f},
+  };
+  const struct lookup_t SUBARU_MAX_GAS_HIGH_LOOKUP = {
+    {16.5f, 21.0f, 26.5f},         // m/s
+    {3402.0f, 3784.0f, 4100.0f},
   };
 
-  // Fudged upward by 1 m/s, and taken from the highest recent sample rather than the lowest, for
-  // the same reason lateral.h fudges the other way: the limit must sit slightly LOOSER than the one
-  // openpilot applied, or a legitimate command is rejected simply because the panda read a stale
-  // speed between frames. A rejected throttle frame is itself a hazard - the panda drops it rather
-  // than clipping it, so the car loses longitudinal for that cycle.
+  // 1 m/s fudge, so a frame openpilot already clipped isn't refused on an older speed sample: the panda
+  // drops a frame over the limit rather than clipping it
   const float fudged_speed = vehicle_speed_ms(safety.vehicle_speed.max) + 1.0f;
-
-  // 4100 is the absolute ceiling, and above roughly 26 m/s it is what binds rather than the curve.
-  // Stock EyeSight commands up to 4100 on this car and has been logged slightly above it, so this
-  // is not openpilot asking for more authority than the OEM system uses; it is the point past
-  // which we decline to follow it.
-  const int SUBARU_GEN1_MAX_GAS = safety_min_int((int)safety_interpolate(SUBARU_MAX_GAS_LOOKUP, fudged_speed), 4100);
+  const int SUBARU_GEN1_MAX_GAS = (fudged_speed < 16.5f) ? (int)safety_interpolate(SUBARU_MAX_GAS_LOW_LOOKUP, fudged_speed) :
+                                                           (int)safety_interpolate(SUBARU_MAX_GAS_HIGH_LOOKUP, fudged_speed);
 
   // The Ascent needs more throttle for the same acceleration: its camera is above the curve above on 6% of
   // its cruise frames, 8% on the highway, and above this one on 1%. Under stock the counts between the

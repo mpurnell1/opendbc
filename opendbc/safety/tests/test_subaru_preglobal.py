@@ -93,8 +93,8 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
   MAX_RPM = GEN1.MAX_RPM
 
   # non-H6 pre-global cars run the Forester's tune and use gen1's gas ceiling
-  MAX_GAS_BP = [0., 15., 29.]
-  MAX_GAS_V = [2618., 3514., 4250.]
+  MAX_GAS_BP = [0., 4., 8.5, 16.5, 21., 26.5]
+  MAX_GAS_V = [2618., 2940., 3402., 3402., 3784., 4100.]
   MAX_GAS_CAP = 4100
 
   @classmethod
