@@ -3,7 +3,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.subaru.values import DBC, CanBus, SubaruFlags
+from opendbc.car.subaru.values import DBC, CanBus, SubaruFlags, long_tune
 from opendbc.car import CanSignalRateCalculator
 
 from opendbc.sunnypilot.car.subaru.mads import MadsCarState
@@ -34,6 +34,8 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     self.shifter_values = can_define.dv["Transmission"]["Gear"]
 
     self.angle_rate_calulator = CanSignalRateCalculator(50)
+    self.car_grade = CP.openpilotLongitudinalControl and long_tune(CP.carFingerprint, CP.flags)["G_SENSOR_GRADE"]
+    self.g_sensor_long = 0.0
     self.high_angle_cut = False
     self.relay_msgs = {}
 
@@ -65,6 +67,8 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
         ret.accFaulted = eyesight_fault
 
     cp_wheels = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp
+    if self.car_grade:
+      self.g_sensor_long = cp_wheels.vl["G_Sensor"]["Longitudinal"]
     self.parse_wheel_speeds(ret,
       cp_wheels.vl["Wheel_Speeds"]["FL"],
       cp_wheels.vl["Wheel_Speeds"]["FR"],
