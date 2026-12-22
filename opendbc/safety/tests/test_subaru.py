@@ -151,11 +151,11 @@ class TestSubaruLongitudinalSafetyBase(TestSubaruSafetyBase, common.Longitudinal
   INACTIVE_GAS = 1818
   MAX_POSSIBLE_GAS = 2**13
 
-  # Mirrors SUBARU_MAX_GAS_LOOKUP in opendbc/safety/modes/subaru.h. The gas ceiling is speed
+  # Mirrors the two gas lookups in opendbc/safety/modes/subaru.h. The gas ceiling is speed
   # dependent, so there is no single MAX_GAS: the generic limit test gets whatever the curve allows
   # at the speed that test runs at, which is a standstill.
-  MAX_GAS_BP = [0., 15., 29.]
-  MAX_GAS_V = [2618., 3514., 4250.]
+  MAX_GAS_BP = [0., 4., 8.5, 16.5, 21., 26.5]
+  MAX_GAS_V = [2618., 2940., 3402., 3402., 3784., 4100.]
   ABSOLUTE_MAX_GAS = 4100
 
   MIN_BRAKE = 0
@@ -191,10 +191,10 @@ class TestSubaruLongitudinalSafetyBase(TestSubaruSafetyBase, common.Longitudinal
   def test_gas_ceiling_follows_speed(self):
     """The ceiling tracks the measured 2.0 m/s^2 envelope rather than a flat count."""
     self.safety.set_controls_allowed(True)
-    for speed in (0., 5., 10., 15., 20., 25., 29., 35.):
+    for speed in (0., 2., 5., 10., 15., 15.4, 15.6, 18., 20., 25., 29., 35.):
       with self.subTest(speed=speed):
         self._set_speed(speed)
-        limit = self._max_gas_at(speed)
+        limit = self._max_gas_at(self.safety.get_vehicle_speed_max())
         self.assertTrue(self._tx(self._send_gas_msg(limit)), f"{limit} should be allowed at {speed} m/s")
         self.assertFalse(self._tx(self._send_gas_msg(limit + 1)), f"{limit + 1} should be refused at {speed} m/s")
 

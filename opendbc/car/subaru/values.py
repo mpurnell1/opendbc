@@ -506,6 +506,9 @@ _ASCENT_LONG: dict = {
 # platforms inherit.
 _FORESTER_2019_LONG: dict = {
   **_FORESTER_LONG,
+  # the panda's two lookups (safety/modes/subaru.h): higher than the base from 3 to 12 m/s, to test
+  "THROTTLE_MAX_BP": [0.0, 4.0, 8.5, 16.5, 21.0, 26.5],  # m/s
+  "THROTTLE_MAX_V": [2618, 2940, 3402, 3402, 3784, 4100],
   "G_SENSOR_GRADE": True,
   "THROTTLE_HOLD_V": [1818, 1818, 1831, 1949, 2133, 2205, 2414, 2507, 2529, 2663, 2714, 2773, 2850, 2960, 2990, 3099, 3250],
   "RPM_HOLD_V": [600, 1023, 1023, 1032, 1053, 1076, 1147, 1213, 1213, 1361, 1467, 1586, 1713, 1912, 2016, 2183, 2530],
