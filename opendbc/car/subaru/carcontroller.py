@@ -74,8 +74,8 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
     self.cruise_button_prev = 0
     self.steer_rate_counter = 0
 
-    # Raw pitch is noisy enough to chatter the throttle; grade changes slowly.
-    self.pitch = FirstOrderFilter(0.0, 0.5, DT_CTRL)
+    # Raw grade is noisy enough to chatter the throttle; grade changes slowly.
+    self.grade = FirstOrderFilter(0.0, 0.5, DT_CTRL)
 
     self.accel_last = 0.0
     self.rpm_last = None
@@ -116,12 +116,13 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
 
     can_sends = []
 
-    # Track pitch every cycle, not just while engaged, so the filter is converged at engagement.
+    # Track the grade every cycle, not just while engaged, so the filter is converged at engagement.
     # Same as toyota/carcontroller.py.
-    if len(CC.orientationNED) == 3:
-      self.pitch.update(CC.orientationNED[1])
-    accel_grade = float(np.clip(GRADE_FF_GAIN * math.sin(self.pitch.x) * ACCELERATION_DUE_TO_GRAVITY,
-                                -GRADE_FF_MAX, GRADE_FF_MAX))
+    if CS.car_grade:
+      self.grade.update(CS.g_sensor_long - CS.out.aEgo)
+    elif len(CC.orientationNED) == 3:
+      self.grade.update(math.sin(CC.orientationNED[1]) * ACCELERATION_DUE_TO_GRAVITY)
+    accel_grade = float(np.clip(GRADE_FF_GAIN * self.grade.x, -GRADE_FF_MAX, GRADE_FF_MAX))
 
     if hud_control.leadVisible:
       self.lead_hold = LEAD_HOLD_FRAMES

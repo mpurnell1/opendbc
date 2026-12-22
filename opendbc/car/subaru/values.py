@@ -29,6 +29,10 @@ Ecu = CarParams.Ecu
 # shared ceiling for everyone, which is a safety-model change rather than a retune.
 # ---------------------------------------------------------------------------------------------
 _CROSSTREK_LONG: dict = {
+  # The grade term from the car's G_Sensor (dv/dt plus gravity along the road) in place of the device's pitch, which
+  # sits up to a degree off on a given mount and reads the body's squat as a hill. Only for tables fitted against that
+  # sensor: one fitted against a device's pitch has that device's offset in it.
+  "G_SENSOR_GRADE": True,
   # The per-car lever on how briskly the car answers a speed-up request. 0.6 railed 17.2% of the
   # time below 30 mph; 1.2 cleared that above 30 but still railed 36.3% at 10-20 mph and 18.7% at
   # 20-30. Read off longitudinalPlan, which this does not clip, the demand peaked at 1.52 over a
@@ -428,6 +432,7 @@ class CAR(Platforms):
 # All the tables come from the same frames; swap them together.
 _FORESTER_LONG: dict = {
   **_CROSSTREK_LONG,
+  "G_SENSOR_GRADE": False,
   "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 11.0],  # m/s
   "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.7],
   "THROTTLE_HOLD_BP": [0.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0],
@@ -501,6 +506,7 @@ _ASCENT_LONG: dict = {
 # platforms inherit.
 _FORESTER_2019_LONG: dict = {
   **_FORESTER_LONG,
+  "G_SENSOR_GRADE": True,
   "THROTTLE_HOLD_V": [1818, 1818, 1831, 1949, 2133, 2205, 2414, 2507, 2529, 2663, 2714, 2773, 2850, 2960, 2990, 3099, 3250],
   "RPM_HOLD_V": [600, 1023, 1023, 1032, 1053, 1076, 1147, 1213, 1213, 1361, 1467, 1586, 1713, 1912, 2016, 2183, 2530],
   "THROTTLE_GAIN_V": [480, 615, 666, 855, 1293, 1359, 1460],

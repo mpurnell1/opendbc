@@ -222,7 +222,8 @@ class TestSubaruBrakeLamps(unittest.TestCase):
     return CarInterface(CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt]), parser
 
   def _drive(self, ci, packer, parser, v, a_ego, accel, steps):
-    frames = [CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1}))]
+    frames = [CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1})),
+              CanData(*packer.make_can_msg("G_Sensor", 0, {"Longitudinal": a_ego}))]
     ci.update([(0, frames)])
     ci.CS.out.vEgo, ci.CS.out.aEgo = v, a_ego
     CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=accel)).as_reader()
@@ -535,7 +536,8 @@ class TestSubaruLongHold(unittest.TestCase):
     forester, crosstrek = values._FORESTER_LONG, values._CROSSTREK_LONG
     for key in self.FORESTER_MEASURED:
       assert forester[key] != crosstrek[key], key
-    for key in set(crosstrek) - self.FORESTER_MEASURED - {"THROTTLE_MAX_BP", "THROTTLE_MAX_V", "THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V"}:
+    own = self.FORESTER_MEASURED | {"THROTTLE_MAX_BP", "THROTTLE_MAX_V", "THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V", "G_SENSOR_GRADE"}
+    for key in set(crosstrek) - own:
       assert forester[key] == crosstrek[key], key
 
   def test_forester_2019_tables(self):
@@ -609,6 +611,19 @@ class TestSubaruLongHold(unittest.TestCase):
       assert len(forester_2022[key]) == len(forester[key]), key
     for key in set(forester) - measured - {"THROTTLE_MAX_BP", "THROTTLE_MAX_V"}:
       assert forester_2022[key] == forester[key], key
+
+  def test_grade_source(self):
+    # a device pitched a degree nose-up while the car's G sensor reads a 0.5 m/s^2 hill at a steady speed
+    device_grade = math.sin(math.radians(1.0)) * 9.81
+    for car, grade in (("SUBARU_FORESTER", 0.5), ("SUBARU_FORESTER_2022", device_grade)):
+      ci = self._interface(car, True)
+      packer = CANPacker(DBC[ci.CP.carFingerprint][Bus.pt])
+      CC = structs.CarControl(enabled=True, longActive=True, orientationNED=[0.0, math.radians(1.0), 0.0]).as_reader()
+      for _ in range(500):
+        ci.update([(0, [CanData(*packer.make_can_msg("G_Sensor", 0, {"Longitudinal": 0.5}))])])
+        ci.CS.out.vEgo, ci.CS.out.aEgo = 20.0, 0.0
+        ci.apply(CC, structs.CarControlSP(), 0)
+      assert abs(ci.CC.grade.x - grade) < 0.01, car
 
   def test_ceiling_acceleration(self):
     # commaai/opendbc#3689: at most 2 m/s^2 at the gas ceiling, which the panda reads at up to 1 m/s over the car's speed
