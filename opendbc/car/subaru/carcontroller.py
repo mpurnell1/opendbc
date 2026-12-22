@@ -37,6 +37,9 @@ FULL_BRAKE_SPAN = 0.5  # m/s^2
 # discontinuities such as the longActive rising edge.
 ACCEL_RATE_LIMIT = 4.0 * DT_CTRL  # m/s^2 per frame
 THROTTLE_STEP_FULL_AT = 0.3  # m/s^2 of request at which the whole launch step is in
+# After its own brake the camera keeps its throttle closed, then opens it from THROTTLE_INACTIVE at about this rate.
+CAMERA_RELEASE_HOLD = 0.5  # s
+CAMERA_RELEASE_RATE = 350  # counts/s
 
 PREGLOBAL_GAS_TAP_PEDAL = 5  # raw; the camera starts releasing its hold at 2
 PREGLOBAL_GAS_TAP_MAX_FRAMES = int(2.0 / DT_CTRL)
@@ -83,6 +86,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
     self.throttle_last = CarControllerParams.THROTTLE_INACTIVE
     self.stock_aeb = False
     self.leaving_hold = False
+    self.camera_release_frames = None
     self.camera_counter_sent = None
     self.lead_hold = 0
     self.braking = False
@@ -326,10 +330,23 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
         cruise_throttle = CarControllerParams.THROTTLE_MIN
         cruise_rpm = CarControllerParams.RPM_MIN
         self.rpm_last = None
+
+      if self.CP.flags & SubaruFlags.CAMERA_BRAKE:
+        if mirror_cam:
+          self.camera_release_frames = 0
+        elif self.camera_release_frames is not None:
+          self.camera_release_frames += 1
+          since_hold = self.camera_release_frames * DT_CTRL - CAMERA_RELEASE_HOLD
+          ceiling = CarControllerParams.THROTTLE_MIN if since_hold < 0 else CarControllerParams.THROTTLE_INACTIVE + since_hold * CAMERA_RELEASE_RATE
+          if cruise_throttle > ceiling:
+            cruise_throttle = int(ceiling)
+          else:
+            self.camera_release_frames = None
     else:
       self.accel_last = 0.0
       self.braking = False
       self.leaving_hold = False
+      self.camera_release_frames = None
       self.decel_req = False
       self.crawl_floor = 0.0
       self.rpm_last = None      # so the slew limit starts from the hold value, not a stale command
