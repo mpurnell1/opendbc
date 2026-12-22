@@ -10,6 +10,7 @@ from opendbc.car.subaru.carstate import HIGH_ANGLE_CUT_DEG, HIGH_ANGLE_GATE_SPEE
 from opendbc.car.subaru import subarucan
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
 from opendbc.car import structs
+from opendbc.car.subaru import values
 from opendbc.car.subaru.values import DBC, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CarControllerParams, SubaruFlags, SubaruSafetyFlags, long_tune
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 import numpy as np
@@ -507,7 +508,7 @@ class TestSubaruLongHold(unittest.TestCase):
     forester, crosstrek = long_tune("SUBARU_FORESTER"), long_tune("SUBARU_IMPREZA_2020")
     for key in self.FORESTER_MEASURED:
       assert forester[key] != crosstrek[key], key
-    for key in set(crosstrek) - self.FORESTER_MEASURED:
+    for key in set(crosstrek) - self.FORESTER_MEASURED - {"THROTTLE_MAX_BP", "THROTTLE_MAX_V"}:
       assert forester[key] == crosstrek[key], key
 
   def test_impreza_long_tables(self):
@@ -568,8 +569,17 @@ class TestSubaruLongHold(unittest.TestCase):
     for key in measured:
       assert forester_2022[key] != forester[key], key
       assert len(forester_2022[key]) == len(forester[key]), key
-    for key in set(forester) - measured:
+    for key in set(forester) - measured - {"THROTTLE_MAX_BP", "THROTTLE_MAX_V"}:
       assert forester_2022[key] == forester[key], key
+
+  def test_ceiling_acceleration(self):
+    # commaai/opendbc#3689: at most 2 m/s^2 at the gas ceiling, which the panda reads at up to 1 m/s over the car's speed
+    for name, tune in ((n, t) for n, t in vars(values).items() if n.endswith("_LONG") and isinstance(t, dict)):
+      for v in np.arange(0., 40., 0.25):
+        points = (("THROTTLE_HOLD", v), ("THROTTLE_STEP", v), ("THROTTLE_GAIN", v), ("THROTTLE_MAX", v), ("THROTTLE_MAX", v + 1.))
+        hold, step, gain, ceiling, ceiling_ahead = (float(np.interp(x, tune[key + "_BP"], tune[key + "_V"])) for key, x in points)
+        accel = (min(max(ceiling, ceiling_ahead), tune.get("THROTTLE_MAX", CarControllerParams.THROTTLE_MAX)) - hold - step) / gain
+        assert accel < 2.0, (name, v)
 
   def test_pid_accel_limits(self):
     for car in LONG_TUNE:
@@ -827,10 +837,10 @@ class TestSubaruOutbackEngines(unittest.TestCase):
     outback, forester = long_tune(other.carFingerprint, other.flags), long_tune("SUBARU_FORESTER")
     measured = {"THR_DECEL_V", "THROTTLE_GAIN_V", "THROTTLE_HOLD_V"}
     floor = {"THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V"}
-    for key in measured:
+    own = {"THROTTLE_GAIN_BP", "THROTTLE_STEP_BP", "THROTTLE_STEP_V", "THROTTLE_MAX_BP", "THROTTLE_MAX_V"}
+    for key in measured | own:
       assert outback[key] != forester[key], key
-      assert len(outback[key]) == len(forester[key]), key
-    for key in set(forester) - measured - floor:
+    for key in set(forester) - measured - floor - own:
       assert outback[key] == forester[key], key
     for v in (9.0, 12.0, 16.0, 20.0, 24.0, 28.0):
       floor_at = np.interp(v, outback["THROTTLE_DECEL_FLOOR_BP"], outback["THROTTLE_DECEL_FLOOR_V"])
@@ -844,7 +854,6 @@ class TestSubaruOutbackEngines(unittest.TestCase):
     assert hold[:4] == forester["THROTTLE_HOLD_V"][:4]
     assert all(o < f for o, f in zip(hold[4:], forester["THROTTLE_HOLD_V"][4:], strict=True))
     assert hold == sorted(hold) and min(hold) == CarControllerParams.THROTTLE_INACTIVE
-    assert (outback["THROTTLE_MAX_BP"], outback["THROTTLE_MAX_V"]) == (forester["THROTTLE_MAX_BP"], forester["THROTTLE_MAX_V"])
 
   def test_outback_25_brake_sizing(self):
     car = "SUBARU_OUTBACK_PREGLOBAL_2018"
