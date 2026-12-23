@@ -67,6 +67,11 @@
   {MSG_SUBARU_Brake_Status,      SUBARU_CAM_BUS,  8, .check_relay = true}, \
   {MSG_SUBARU_Throttle,          SUBARU_CAM_BUS,  8, .check_relay = true}, \
 
+// a manual parking brake car's camera cancels cruise about four seconds into a stop: openpilot's copy of
+// Brake_Pedal keeps its standstill timer from running out (sunnypilot/car/subaru/stop_and_go.py)
+#define SUBARU_LONG_STOP_AND_GO_TX_MSGS \
+  {MSG_SUBARU_Brake_Pedal,       SUBARU_CAM_BUS,  8, .check_relay = true}, \
+
 #define SUBARU_COMMON_LONG_TX_MSGS(alt_bus) \
   {MSG_SUBARU_ES_Distance,       (alt_bus),       8, .check_relay = true, .disable_static_blocking = true}, \
   {MSG_SUBARU_ES_Brake,          (alt_bus),       8, .check_relay = true, .disable_static_blocking = true}, \
@@ -425,6 +430,13 @@ static safety_config subaru_init(uint16_t param) {
     SUBARU_CAMERA_ECHO_TX_MSGS
   };
 
+  static const CanMsg SUBARU_LONG_ECHO_STOP_AND_GO_TX_MSGS[] = {
+    SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS)
+    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
+    SUBARU_CAMERA_ECHO_TX_MSGS
+    SUBARU_LONG_STOP_AND_GO_TX_MSGS
+  };
+
   static const CanMsg SUBARU_GEN2_LONG_TX_MSGS[] = {
     SUBARU_BASE_TX_MSGS(SUBARU_ALT_BUS, MSG_SUBARU_ES_LKAS)
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_ALT_BUS)
@@ -512,8 +524,12 @@ static safety_config subaru_init(uint16_t param) {
     static const RxCheck subaru_long_rx_checks[] = {
       SUBARU_LONG_RX_CHECKS(SUBARU_MAIN_BUS)
     };
-    ret = safety_setup.subaru_camera_echo ? BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_ECHO_TX_MSGS) : \
-                                            BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_TX_MSGS);
+    if (safety_setup.subaru_camera_echo && safety_setup.subaru_stop_and_go) {
+      ret = BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_ECHO_STOP_AND_GO_TX_MSGS);
+    } else {
+      ret = safety_setup.subaru_camera_echo ? BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_ECHO_TX_MSGS) : \
+                                              BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_TX_MSGS);
+    }
   } else {
     static const RxCheck subaru_rx_checks[] = {
       SUBARU_COMMON_RX_CHECKS(SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)

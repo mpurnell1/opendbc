@@ -488,6 +488,16 @@ class TestSubaruGen1LongitudinalCameraEchoSafety(TestSubaruGen1LongitudinalSafet
         self.assertEqual(controls_allowed and v_ms < 2., self._tx(self._cam_throttle_msg(5, 0)), (controls_allowed, v_ms))
 
 
+class TestSubaruGen1LongitudinalStopAndGoSafety(TestSubaruGen1LongitudinalCameraEchoSafety):
+  _safety_param_sp = SubaruSafetyFlagsSP.CAMERA_ECHO | SubaruSafetyFlagsSP.STOP_AND_GO
+
+  TX_MSGS = TestSubaruGen1LongitudinalCameraEchoSafety.TX_MSGS + [[SubaruMsg.Brake_Pedal, SUBARU_CAM_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen1LongitudinalCameraEchoSafety.RELAY_MALFUNCTION_ADDRS,
+                             SUBARU_CAM_BUS: (*TestSubaruGen1LongitudinalCameraEchoSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_CAM_BUS], SubaruMsg.Brake_Pedal)}
+  FWD_BLACKLISTED_ADDRS = {**TestSubaruGen1LongitudinalCameraEchoSafety.FWD_BLACKLISTED_ADDRS,
+                           SUBARU_MAIN_BUS: [*TestSubaruGen1LongitudinalCameraEchoSafety.FWD_BLACKLISTED_ADDRS[SUBARU_MAIN_BUS], SubaruMsg.Brake_Pedal]}
+
+
 class TestSubaruGen1LongitudinalStockAebOffSafety(TestSubaruGen1LongitudinalCameraEchoSafety):
   """ALT_EXP_DISABLE_STOCK_AEB: the camera's ES burst stays openpilot's through its AEB claim, its warning and
   its pre-charge, as stock openpilot does."""

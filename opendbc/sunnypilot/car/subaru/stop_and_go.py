@@ -24,11 +24,13 @@ class SnGCarController:
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
     self.CP = CP
     self.CP_SP = CP_SP
-    # The pedal spoofs wake stock ACC from its standstill hold; under openpilot longitudinal the
-    # stop and the pull-away are openpilot's own, and the safety model refuses them anyway.
-    self.enabled = CP_SP.flags & (SubaruFlagsSP.STOP_AND_GO | SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE) \
-                   and not CP.openpilotLongitudinalControl
+    # The pedal spoofs wake stock ACC from its standstill hold. Under openpilot longitudinal the stop and the
+    # pull-away are openpilot's own, except that a manual parking brake car's camera cancels cruise about four
+    # seconds into a stop it made itself: that car keeps the Brake_Pedal keep-alive, and nothing else.
     self.manual_parking_brake = CP_SP.flags & SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE
+    self.long = CP.openpilotLongitudinalControl
+    self.enabled = CP_SP.flags & (SubaruFlagsSP.STOP_AND_GO | SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE) \
+                   and (not self.long or self.manual_parking_brake)
 
     self.last_standstill_frame = 0
     self.epb_resume_frames_remaining = -1
@@ -60,7 +62,8 @@ class SnGCarController:
         bool: True if resume command should be sent, False otherwise
     """
 
-    if not CC.enabled or not CC.hudControl.leadVisible:
+    # under openpilot longitudinal the camera stops for a lead of its own, seen or not by openpilot
+    if not CC.enabled or not (CC.hudControl.leadVisible or self.long):
       return False
 
     close_distance = CS.es_distance_msg["Close_Distance"]
@@ -101,7 +104,9 @@ class SnGCarController:
 
     send_resume = self.update_stop_and_go(CC, CS, frame)
 
-    can_sends.append(subarucan_ext.create_throttle(packer, self.CP, CS.throttle_msg, send_resume and not self.manual_parking_brake))
+    # under openpilot longitudinal the camera's Throttle is camera_copies.py's
+    if not self.long:
+      can_sends.append(subarucan_ext.create_throttle(packer, self.CP, CS.throttle_msg, send_resume and not self.manual_parking_brake))
 
     if frame % 2 == 0:
       can_sends.append(subarucan_ext.create_brake_pedal(packer, self.CP, CS.brake_pedal_msg, send_resume and self.manual_parking_brake))

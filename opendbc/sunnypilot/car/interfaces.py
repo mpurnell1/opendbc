@@ -173,6 +173,11 @@ def _initialize_stop_and_go(CP: structs.CarParams, CP_SP: structs.CarParamsSP, p
   if CP.brand == 'subaru' and not CP.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID):
     stop_and_go = int(params_dict.get("SubaruStopAndGo", 0)) == 1
     stop_and_go_manual_parking_brake = int(params_dict.get("SubaruStopAndGoManualParkingBrake", 0)) == 1
+    if CP.openpilotLongitudinalControl:
+      # the stop and the pull-away are openpilot's own; a manual parking brake car's camera still cancels cruise
+      # about four seconds into a stop it made itself, so that car keeps its standstill keep-alive
+      stop_and_go = False
+      stop_and_go_manual_parking_brake &= not CP.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.LKAS_ANGLE)
 
     if stop_and_go:
       CP_SP.flags |= SubaruFlagsSP.STOP_AND_GO.value
