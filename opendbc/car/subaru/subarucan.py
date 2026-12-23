@@ -420,6 +420,9 @@ def create_preglobal_es_brake(packer, es_brake_msg, long_active, brake_value, br
   values["Brake_Pressure"] = brake_value
   values["Cruise_Brake_Active"] = brake_value > 0
   values["Cruise_Brake_Lights"] = brake_lamp
+  # the camera faults until the next ignition if the car stops acknowledging its collision warning
+  values["PCB_Warning"] = es_brake_msg["PCB_Warning"]
+  values["PCB_Warning_2"] = es_brake_msg["PCB_Warning_2"]
   values["Checksum"] = subaru_preglobal_checksum(packer, values, "ES_Brake")
 
   return packer.make_can_msg("ES_Brake", CanBus.main, values)

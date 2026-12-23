@@ -13,6 +13,7 @@ from opendbc.testing import parameterized
 import opendbc.safety.tests.common as common
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.safety.tests import test_subaru
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.safety.tests.libsafety import libsafety_py
 
 # real camera ES_Brake frames from four pre-collision braking events and the camera's ACC braking (see "source")
@@ -168,8 +169,8 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
         self._reset_speed_measurement(v_ms * CV.MS_TO_KPH)
         self.assertEqual(controls_allowed and v_ms < 2., self._tx(self._cam_throttle_msg(5)), (controls_allowed, v_ms))
 
-  def _send_brake_msg(self, brake):
-    return self.packer.make_can_msg_safety("ES_Brake", 0, {"Brake_Pressure": brake})
+  def _send_brake_msg(self, brake, **stage):
+    return self.packer.make_can_msg_safety("ES_Brake", 0, {"Brake_Pressure": brake, **stage})
 
   def _send_gas_msg(self, gas, signal1=1):
     return self.packer.make_can_msg_safety("ES_Distance", 0, {"Cruise_Throttle": gas, "Signal1": signal1})
@@ -211,17 +212,15 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
     self.assertTrue(self._rx(self._cam_brake_msg(600, Cruise_Brake_Active=1, Cruise_Activated=1)))
     self.assertFalse(self._cam_burst_forwarded())
 
-    # a weaker stock request never replaces a stronger one of ours, nor does a stage without pressure
+    # a weaker stock request never replaces a stronger one of ours
     self.assertTrue(self._rx(self._cam_brake_msg(50, PCB_Braking=1)))
     self.assertFalse(self._cam_burst_forwarded())
     self.assertTrue(self._tx(self._send_brake_msg(0)))
-    self.assertTrue(self._rx(self._cam_brake_msg(0, PCB_Braking=1)))
-    self.assertFalse(self._cam_burst_forwarded())
-    # a single count of pressure with PCB active opens the latch against zero brake of ours
-    self.assertTrue(self._rx(self._cam_brake_msg(1, PCB_Braking=1)))
-    self.assertTrue(self._cam_burst_forwarded())
-    self.assertTrue(self._rx(self._cam_brake_msg(0)))
-    self.assertFalse(self._cam_burst_forwarded())
+    # with openpilot not braking the camera has its whole event, before and after its own braking too
+    for stage in ("PCB_Braking", "PCB_Warning", "PCB_Warning_2"):
+      for pressure, event, forwarded in ((0, 0, False), (1, 0, False), (0, 1, True), (1, 1, True), (0, 1, True), (0, 0, False)):
+        self.assertTrue(self._rx(self._cam_brake_msg(pressure, **{stage: event})))
+        self.assertEqual(forwarded, self._cam_burst_forwarded(), (stage, pressure, event))
 
     # unrelated alternative experience bits leave stock AEB passthrough enabled
     self.safety.set_alternative_experience(1)
@@ -262,8 +261,10 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
   def _replay_aeb(self, frames, cruise_engaged, our_brake=0):
     self.safety.set_controls_allowed(cruise_engaged)
     self.assertTrue(self._rx(self._pcm_status_msg(cruise_engaged)))
+    self.assertTrue(self._rx(self._cam_brake_msg(0)))
     self.assertTrue(self._tx(self._send_brake_msg(our_brake)))
     out = []
+    self.forwarded = []
     for hex_dat in frames:
       msg, pressure, raw = self._logged_frame(hex_dat)
       self.assertTrue(self._rx(msg))
@@ -271,6 +272,7 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
       ours_sent = self._tx(self._send_brake_msg(our_brake))
       self.assertNotEqual(forwarded, ours_sent, "exactly one ES_Brake reaches the car")
       out.append((pressure, raw, pressure if forwarded else our_brake))
+      self.forwarded.append(forwarded)
     return out
 
   def test_logged_events_reach_the_brake_whole_with_cruise_off(self):
@@ -279,10 +281,64 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
         out = self._replay_aeb(event["es_brake"], cruise_engaged=False)
         self.assertEqual([got for _, _, got in out], [pressure for pressure, _, _ in out])
         self.assertEqual(max(got for _, _, got in out), max(pressure for pressure, _, _ in out))
+        self.assertTrue(self._rx(self._cam_brake_msg(0)))
         self.assertFalse(self._cam_burst_forwarded())
 
-  def test_logged_events_take_the_brake_from_openpilot_engaged(self):
+  def test_logged_warnings_reach_the_car(self):
     for event in AEB_EVENTS["events"]:
+      for cruise_engaged in (False, True):
+        with self.subTest(event=event["label"], cruise_engaged=cruise_engaged):
+          out = self._replay_aeb(event["es_brake"], cruise_engaged=cruise_engaged)
+          warned = [forwarded for (_, raw, _), forwarded in zip(out, self.forwarded, strict=True) if (raw >> 16) & 1 or (raw >> 27) & 1]
+          self.assertGreater(len(warned), 5)
+          self.assertTrue(all(warned))
+
+  def test_warning_relayed(self):
+    # openpilot braking harder than the camera keeps the brake and carries the warning the camera is giving, only that
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._rx(self._pcm_status_msg(True)))
+    for bit in ("PCB_Warning", "PCB_Warning_2"):
+      for camera_brake in (0, 99):
+        self.assertTrue(self._tx(self._send_brake_msg(100)))
+        self.assertTrue(self._rx(self._cam_brake_msg(camera_brake, **{bit: 1})))
+        self.assertFalse(self._cam_burst_forwarded())
+        for other in ("PCB_Warning", "PCB_Full", "PCB_Braking", "PCB_Full_2", "PCB_Warning_2"):
+          self.assertEqual(other == bit, self._tx(self._send_brake_msg(100, **{other: 1})), (bit, other))
+        # openpilot's copy can be one camera frame old
+        self.assertTrue(self._tx(self._send_brake_msg(100)))
+        self.assertTrue(self._rx(self._cam_brake_msg(0)))
+        self.assertTrue(self._tx(self._send_brake_msg(100, **{bit: 1})))
+        self.assertTrue(self._rx(self._cam_brake_msg(0)))
+        self.assertFalse(self._tx(self._send_brake_msg(100, **{bit: 1})))
+
+  def test_warning_relayed_stock_aeb_disabled(self):
+    # with the camera's braking held off its frames never reach the car, so openpilot's carries the warning throughout
+    self.safety.set_alternative_experience(ALTERNATIVE_EXPERIENCE.DISABLE_STOCK_AEB)
+    self.safety.set_controls_allowed(False)
+    self.assertTrue(self._rx(self._pcm_status_msg(False)))
+    for event in AEB_EVENTS["events"]:
+      with self.subTest(event=event["label"]):
+        for hex_dat in event["es_brake"]:
+          msg, _, raw = self._logged_frame(hex_dat)
+          self.assertTrue(self._rx(msg))
+          self.assertFalse(self._cam_burst_forwarded())
+          self.assertTrue(self._tx(self._send_brake_msg(0, PCB_Warning=(raw >> 16) & 1, PCB_Warning_2=(raw >> 27) & 1)), hex_dat)
+    self.safety.set_alternative_experience(0)
+
+  def test_brake_during_warning(self):
+    # a warning without pressure does not keep openpilot from braking
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._rx(self._pcm_status_msg(True)))
+    self.assertTrue(self._tx(self._send_brake_msg(0)))
+    self.assertTrue(self._rx(self._cam_brake_msg(0, PCB_Warning=1)))
+    self.assertTrue(self._cam_burst_forwarded())
+    self.assertFalse(self._tx(self._send_brake_msg(1)))
+    self.assertTrue(self._rx(self._cam_brake_msg(0, PCB_Warning=1)))
+    self.assertFalse(self._cam_burst_forwarded())
+    self.assertTrue(self._tx(self._send_brake_msg(1, PCB_Warning=1)))
+
+  def test_logged_events_take_the_brake_from_openpilot_engaged(self):
+    for event in (e for e in AEB_EVENTS["events"] if max(int.from_bytes(bytes.fromhex(f)[:2], "little") for f in e["es_brake"]) > 100):
       with self.subTest(event=event["label"]):
         out = self._replay_aeb(event["es_brake"], cruise_engaged=True, our_brake=100)
         self.assertEqual(max(got for _, _, got in out), max(pressure for pressure, _, _ in out))
