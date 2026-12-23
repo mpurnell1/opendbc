@@ -12,7 +12,8 @@ from opendbc.car.subaru.fingerprints import FW_VERSIONS
 from opendbc.car import structs
 from opendbc.car.subaru import values
 from opendbc.car.subaru.values import DBC, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CarControllerParams, SubaruFlags, SubaruSafetyFlags, long_tune
-from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP
+from opendbc.sunnypilot.car import interfaces as sunnypilot_interfaces
+from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP, SubaruSafetyFlagsSP
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 import numpy as np
 from opendbc.car.lateral import MAX_LATERAL_ACCEL
@@ -397,6 +398,31 @@ class TestSubaruStopAndGoUnderLong(unittest.TestCase):
     assert (0x40, 2) in self._sends(alpha_long=False)
     es = {0x122, 0x321, 0x322, 0x222, 0x220, 0x221}
     assert self._sends(alpha_long=True) == {(addr, 0) for addr in es}
+
+  def test_manual_parking_brake_keep_alive(self):
+    # under openpilot longitudinal the camera's Brake_Pedal copy carries a speed while the car is stopped, 50 ms in every 550
+    car = "SUBARU_IMPREZA_2020"
+    fingerprints = dict.fromkeys(range(7), {})
+    params = {"SubaruStopAndGo": "1", "SubaruStopAndGoManualParkingBrake": "1"}
+    CP = interfaces[car].get_params(car, fingerprints, [], alpha_long=True, is_release=False, docs=False)
+    CP_SP = interfaces[car].get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
+    sunnypilot_interfaces._initialize_stop_and_go(CP, CP_SP, params)
+    assert CP_SP.flags == SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE | SubaruFlagsSP.CAMERA_ECHO
+    assert CP_SP.safetyParam == SubaruSafetyFlagsSP.STOP_AND_GO | SubaruSafetyFlagsSP.CAMERA_ECHO
+    ci = interfaces[car](CP, CP_SP)
+    CC = structs.CarControl(enabled=True, longActive=True).as_reader()
+    speeds = []
+    for frame in range(300):
+      ci.update([(0, [])])
+      ci.CS.out.standstill = frame >= 100
+      sends = ci.apply(CC, structs.CarControlSP(), 0)[1]
+      assert sum(1 for addr, _, bus in sends if (addr, bus) == (0x40, 2)) == 1
+      pedal = [dat for addr, dat, bus in sends if (addr, bus) == (0x139, 2)]
+      assert len(pedal) == (frame % 2 == 0)
+      speeds += [(int.from_bytes(dat, "little") >> 16) & 0xFFF for dat in pedal]
+    assert set(speeds[:50]) == {0} and set(speeds[50:]) == {0, 53}  # 3 km/h
+    # 2 s stopped: a pulse of two or three copies every 0.55 s
+    assert 6 <= sum(1 for speed in speeds[50:] if speed) <= 12
 
 
 class TestSubaruCameraCopies(unittest.TestCase):
