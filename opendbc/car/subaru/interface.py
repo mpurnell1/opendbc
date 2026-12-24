@@ -4,7 +4,8 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.carstate import CarState
 from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, IMPREZA_2020_ENGINE_25_BYTE, LONG_TUNE, OUTBACK_H6_ENGINE_FW, OUTBACK_TURBO_ENGINE_FW_BYTES, \
-                                      CanBus, CarControllerParams, GLOBAL_ES_ADDR, SubaruFlags, SubaruSafetyFlags, long_tune, subaru_bus_config
+                                      CanBus, CarControllerParams, GLOBAL_ES_ADDR, STEERING_PANDA_FROM_CAM, SubaruFlags, SubaruSafetyFlags, \
+                                      long_tune, subaru_bus_config
 
 
 class CarInterface(CarInterfaceBase):
@@ -22,6 +23,8 @@ class CarInterface(CarInterfaceBase):
       ret.flags |= SubaruFlags.SWAPPED_HARNESS.value
       if 0x22b in fingerprint[CanBus.camera]:
         ret.flags |= SubaruFlags.CAMERA_BRAKE.value
+      if STEERING_PANDA_FROM_CAM in fingerprint[CanBus.alt]:
+        ret.flags |= SubaruFlags.STEERING_PANDA.value
     elif ret.flags & SubaruFlags.GLOBAL_GEN2 and 0x22f in fingerprint[CanBus.alt]:
       ret.flags |= SubaruFlags.DUAL_PANDA.value
       if 0x22b in fingerprint[CanBus.alt]:
@@ -37,7 +40,8 @@ class CarInterface(CarInterfaceBase):
     ret.autoResumeSng = False
 
     # Detect infotainment message sent from the camera
-    if not (ret.flags & SubaruFlags.PREGLOBAL) and 0x323 in fingerprint[2]:
+    infotainment = (STEERING_PANDA_FROM_CAM | 0x323) in fingerprint[CanBus.alt] if bus_cfg.steering_panda else 0x323 in fingerprint[2]
+    if not (ret.flags & SubaruFlags.PREGLOBAL) and infotainment:
       ret.flags |= SubaruFlags.SEND_INFOTAINMENT.value
 
     if ret.flags & SubaruFlags.PREGLOBAL:
@@ -60,6 +64,8 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.CAMERA_BRAKE.value
       if ret.flags & SubaruFlags.DUAL_PANDA:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.DUAL_PANDA.value
+      if bus_cfg.steering_panda:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.STEERING_PANDA.value
 
     # the camera steers a swapped-harness car, so openpilot's steering is never saturated
     ret.steerLimitTimer = 0.4 if bus_cfg.op_steering else float('inf')

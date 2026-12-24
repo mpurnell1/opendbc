@@ -525,6 +525,31 @@ class TestSubaruSwappedHarness(unittest.TestCase):
         sent |= {(addr, bus) for addr, _, bus in ci.apply(CC, structs.CarControlSP(), 0)[1]}
       assert sent == {(0x220, 0), (0x221, 0), (0x222, 0), (0x13c, 2), (0x40, 2)}, car
 
+  def test_steering_panda(self):
+    fingerprint = {**self.FINGERPRINT, 1: {0x119: 8, 0x1000: 8, 0x1323: 8}}
+    for car, steering in (("SUBARU_OUTBACK", 0x122), ("SUBARU_CROSSTREK_2025", 0x124)):
+      CP = interfaces[car].get_params(car, fingerprint, [], alpha_long=True, is_release=False, docs=False)
+      CP_SP = interfaces[car].get_params_sp(CP, car, fingerprint, [], alpha_long=True, is_release_sp=False, docs=False)
+      ci, packer = interfaces[car](CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
+      assert CP.flags & SubaruFlags.STEERING_PANDA and CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.STEERING_PANDA, car
+      assert CP.steerLimitTimer < 1, car
+
+      CC = structs.CarControl(enabled=True, latActive=True, longActive=True).as_reader()
+      sent = {}
+      for counter in range(10):
+        # the camera's own state comes over the link, and the real ID on the tap is openpilot's copy
+        ci.update([(0, [CanData(*packer.make_can_msg("ES_Cam_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 2})),
+                        CanData(*packer.make_can_msg("ES_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 5}))])])
+        sent.update({(addr, bus): dat for addr, dat, bus in ci.apply(CC, structs.CarControlSP(), 0)[1]})
+      assert ci.CS.es_lkas_state_msg["LKAS_Alert"] == 2, car
+      assert {a for a, bus in sent if bus == 1} == {0x2000, 0x2000 | steering, 0x2321, 0x2322, 0x2323}, car
+      assert not any(a in (steering, 0x321, 0x322, 0x323) for a, _ in sent), car
+      for link in (0x2000 | steering, 0x2322):
+        dat = sent[(link, 1)]
+        assert dat[0] == ((link & 0xFF) + ((link & 0x7FF) >> 8) + sum(dat[1:])) & 0xFF, car
+      heartbeat = sent[(0x2000, 1)]
+      assert int.from_bytes(heartbeat[3:5], "little") == CP.safetyConfigs[0].safetyParam & (SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LKAS_ANGLE), car
+
   def test_secoc_camera_brake(self):
     fingerprint = {**self.FINGERPRINT, 2: {0x22b: 8}}
     car = "SUBARU_CROSSTREK_2025"

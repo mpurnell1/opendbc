@@ -135,11 +135,11 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
       #  0x27 and 0x225 may be alternatives.
       cruise_msg = es_status_name if self.CP.flags & SubaruFlags.LKAS_ANGLE else es_brake_name
       ret.cruiseState.enabled = cp_es_brake.vl[cruise_msg]['Cruise_Activated'] != 0
-      ret.cruiseState.available = cp_dash.vl["ES_DashStatus"]['Cruise_On'] != 0
+      ret.cruiseState.available = cp_dash.vl[bus_cfg.dashstatus_msg]['Cruise_On'] != 0
     else:
       ret.cruiseState.enabled = cp_pt.vl["CruiseControl"]["Cruise_Activated"] != 0
       ret.cruiseState.available = cp_pt.vl["CruiseControl"]["Cruise_On"] != 0
-    ret.cruiseState.speed = cp_dash.vl["ES_DashStatus"]["Cruise_Set_Speed"] * CV.KPH_TO_MS
+    ret.cruiseState.speed = cp_dash.vl[bus_cfg.dashstatus_msg]["Cruise_Set_Speed"] * CV.KPH_TO_MS
 
     if (self.CP.flags & SubaruFlags.PREGLOBAL and cp.vl["Dash_State2"]["UNITS"] == 1) or \
        (not (self.CP.flags & SubaruFlags.PREGLOBAL) and cp.vl["Dashlights"]["UNITS"] == 1):
@@ -154,7 +154,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
 
     if self.CP.flags & SubaruFlags.PREGLOBAL:
       self.cruise_button = cp_cam.vl["ES_Distance"]["Cruise_Button"]
-      self.ready = not cp_dash.vl["ES_DashStatus"]["Not_Ready_Startup"]
+      self.ready = not cp_dash.vl[bus_cfg.dashstatus_msg]["Not_Ready_Startup"]
       if self.CP.openpilotLongitudinalControl:
         self.es_brake_msg = copy.copy(cp_cam.vl["ES_Brake"])
         self.es_status_msg = copy.copy(cp_cam.vl["ES_Status"])
@@ -176,16 +176,16 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
         elif gate_angle < HIGH_ANGLE_RESTORE_DEG or not gate_armed:
           self.high_angle_cut = False
       ret.steerFaultTemporary = cp_steer.vl["Steering_Torque"]["Steer_Warning"] == 1 or self.high_angle_cut
-      ret.cruiseState.nonAdaptive = cp_dash.vl["ES_DashStatus"]["Conventional_Cruise"] == 1
+      ret.cruiseState.nonAdaptive = cp_dash.vl[bus_cfg.dashstatus_msg]["Conventional_Cruise"] == 1
       # Cruise_State is a bitfield (bit0 HOLD, bit1 READY, bit3 OFF), so == 3 was testing
       # READY+HOLD and missing bare HOLD. It reports stock ACC holding itself, which never
       # happens while openpilot drives, and longcontrol's starting_condition blocks on it.
       ret.cruiseState.standstill = not self.CP.openpilotLongitudinalControl and \
-                                   cp_dash.vl["ES_DashStatus"]["Cruise_State"] == 3
-      ret.stockFcw = (cp_dash.vl["ES_LKAS_State"]["LKAS_Alert"] == 1) or \
-                     (cp_dash.vl["ES_LKAS_State"]["LKAS_Alert"] == 2)
+                                   cp_dash.vl[bus_cfg.dashstatus_msg]["Cruise_State"] == 3
+      ret.stockFcw = (cp_dash.vl[bus_cfg.lkas_state_msg]["LKAS_Alert"] == 1) or \
+                     (cp_dash.vl[bus_cfg.lkas_state_msg]["LKAS_Alert"] == 2)
 
-      self.es_lkas_state_msg = copy.copy(cp_dash.vl["ES_LKAS_State"])
+      self.es_lkas_state_msg = copy.copy(cp_dash.vl[bus_cfg.lkas_state_msg])
       self.es_brake_msg = copy.copy(cp_es_brake.vl[es_brake_name])
 
       # TODO: Hybrid cars don't have ES_Distance, need a replacement
@@ -203,12 +203,12 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     if self.CP.flags & SubaruFlags.CAMERA_BRAKE:
       self.es_distance_2_msg = copy.copy(cp_es_brake.vl[es_distance_2_name])
 
-    self.es_dashstatus_msg = copy.copy(cp_dash.vl["ES_DashStatus"])
+    self.es_dashstatus_msg = copy.copy(cp_dash.vl[bus_cfg.dashstatus_msg])
     # The camera keeps the wheel rocker's follow-distance setting, 1 to 4, 0 with cruise main off
     # the pre-global Forester's ES_DashStatus has no Cruise_Distance
-    ret_sp.distanceBars = int(cp_dash.vl["ES_DashStatus"].get("Cruise_Distance", 0))
+    ret_sp.distanceBars = int(cp_dash.vl[bus_cfg.dashstatus_msg].get("Cruise_Distance", 0))
     if self.CP.flags & SubaruFlags.SEND_INFOTAINMENT:
-      self.es_infotainment_msg = copy.copy(cp_dash.vl["ES_Infotainment"])
+      self.es_infotainment_msg = copy.copy(cp_dash.vl[bus_cfg.infotainment_msg])
 
     MadsCarState.update_mads(self, ret, can_parsers)
     SnGCarState.update_sng(self, ret, can_parsers)
