@@ -18,17 +18,12 @@ class CarInterface(CarInterfaceBase):
     ret.radarUnavailable = True
 
     # Steering_Torque (0x119) is only on the steering bus; on a swapped gen2 harness it moves to alt.
-    # On a dual-panda gen2 setup steering stays on main and the inline bridge beacons 0x22F on alt.
     if ret.flags & SubaruFlags.GLOBAL_GEN2 and 0x119 in fingerprint[CanBus.alt] and 0x119 not in fingerprint[CanBus.main]:
       ret.flags |= SubaruFlags.SWAPPED_HARNESS.value
       if 0x22b in fingerprint[CanBus.camera]:
         ret.flags |= SubaruFlags.CAMERA_BRAKE.value
       if STEERING_PANDA_FROM_CAM in fingerprint[CanBus.alt]:
         ret.flags |= SubaruFlags.STEERING_PANDA.value
-    elif ret.flags & SubaruFlags.GLOBAL_GEN2 and 0x22f in fingerprint[CanBus.alt]:
-      ret.flags |= SubaruFlags.DUAL_PANDA.value
-      if 0x22b in fingerprint[CanBus.alt]:
-        ret.flags |= SubaruFlags.CAMERA_BRAKE.value
     bus_cfg = subaru_bus_config(ret.flags)
     # for HYBRID CARS to be upstreamed, we need:
     # - replacement for ES_Distance so we can cancel the cruise control
@@ -62,8 +57,6 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.SWAPPED_HARNESS.value
       if ret.flags & SubaruFlags.CAMERA_BRAKE:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.CAMERA_BRAKE.value
-      if ret.flags & SubaruFlags.DUAL_PANDA:
-        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.DUAL_PANDA.value
       if bus_cfg.steering_panda:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.STEERING_PANDA.value
 

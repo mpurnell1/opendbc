@@ -442,20 +442,11 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
       bus = bus_cfg.pt_can
 
       if self.CP.openpilotLongitudinalControl:
-        dual_panda = bool(self.CP.flags & SubaruFlags.DUAL_PANDA)
         camera_brake = bool(self.CP.flags & SubaruFlags.CAMERA_BRAKE)
-        if dual_panda and self.frame % 5 == 0:
-          disable_stock_aeb = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.DISABLE_STOCK_AEB)
-          collision_warning = bool(CS.out.stockFcw or CS.es_lkas_state_msg["LKAS_Alert"] == 5 or
-                                   CS.es_lkas_state_msg["LKAS_Alert_Msg"] == 6)
-          can_sends.append(subarucan.create_bridge_heartbeat(
-            self.packer, self.frame // 5, not CS.bridge_hb_timeout_fault, camera_brake, disable_stock_aeb,
-            CC.longActive, collision_warning, 0 if camera_brake else self.brake_last))
         # The camera's ES_Brake and its authenticated copy go to the car as they are on a CAMERA_BRAKE car, and the whole
         # burst shares one counter, so openpilot's frames answer each of the camera's, once, on its counter
         counter = int(CS.es_distance_msg["COUNTER"]) if camera_brake else self.frame // 5
-        send_long = not dual_panda or (CS.bridge_relay_open and not self.stock_aeb and not CS.bridge_aeb_latched)
-        if send_long and (counter != self.camera_counter_sent if camera_brake else self.frame % 5 == 0):
+        if counter != self.camera_counter_sent if camera_brake else self.frame % 5 == 0:
           self.camera_counter_sent = counter
           can_sends.append(subarucan.create_es_status(self.packer, counter, CS.es_status_msg, bus,
                                                       self.CP.openpilotLongitudinalControl, CC.longActive, cruise_rpm))

@@ -37,10 +37,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     self.angle_rate_calulator = CanSignalRateCalculator(50)
     self.high_angle_cut = False
     self.relay_msgs = {}
-    self.bridge_relay_open = False
-    self.bridge_aeb_latched = False
-    self.bridge_hb_timeout_fault = False
-    self.bridge_fw_build = 0
+    self.steering_panda_fw_build = 0
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -64,22 +61,8 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
       self.brake_lights = bool(cp.vl["Brake_Pedal"]["Brake_Lights"])
       ret.brakePressed = cp_pt.vl["Brake_Status"]["Brake"] == 1
 
-    dual_panda = bool(self.CP.flags & SubaruFlags.DUAL_PANDA)
-    dual_panda_long = dual_panda and self.CP.openpilotLongitudinalControl
-    camera_brake = bool(self.CP.flags & SubaruFlags.CAMERA_BRAKE)
-    es_brake_name = "ES_Bridge_Cam_Brake" if (dual_panda_long and not camera_brake) else "ES_Brake"
-    es_distance_name = "ES_Bridge_Cam_Distance" if dual_panda_long else "ES_Distance"
-    es_status_name = "ES_Bridge_Cam_Status" if dual_panda_long else "ES_Status"
-    es_distance_2_name = "ES_Bridge_Cam_Distance_2" if dual_panda_long else "ES_Distance_2"
-    if dual_panda:
-      bridge_status = cp_alt.vl["ES_Bridge_Status"]
-      self.bridge_relay_open = bridge_status["Relay_Open"] == 1
-      self.bridge_aeb_latched = bridge_status["AEB_Latched"] == 1
-      self.bridge_hb_timeout_fault = bridge_status["HB_Timeout_Fault"] == 1
-      self.bridge_fw_build = int(bridge_status["Fw_Build"])
-
     if not (self.CP.flags & SubaruFlags.HYBRID):
-      eyesight_fault = bool(cp_es_distance.vl[es_distance_name]["Cruise_Fault"])
+      eyesight_fault = bool(cp_es_distance.vl["ES_Distance"]["Cruise_Fault"])
 
       # if openpilot is controlling long, an eyesight fault is a non-critical fault. otherwise it's an ACC fault
       if self.CP.openpilotLongitudinalControl:
@@ -133,7 +116,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
       # Hybrids retain ES_Brake because ES_Status is missing.
       # TODO: Validate hybrid cruise state. ES_Status/ES_DashStatus->Signal7 are missing or always zero.
       #  0x27 and 0x225 may be alternatives.
-      cruise_msg = es_status_name if self.CP.flags & SubaruFlags.LKAS_ANGLE else es_brake_name
+      cruise_msg = "ES_Status" if self.CP.flags & SubaruFlags.LKAS_ANGLE else "ES_Brake"
       ret.cruiseState.enabled = cp_es_brake.vl[cruise_msg]['Cruise_Activated'] != 0
       ret.cruiseState.available = cp_dash.vl[bus_cfg.dashstatus_msg]['Cruise_On'] != 0
     else:
@@ -179,7 +162,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
       if bus_cfg.steering_panda:
         # out of the car's mode or with a fault of its own, the steering panda is not sending openpilot's steering on
         ret.steerFaultTemporary |= cp_steer.vl["Steering_Panda_Status"]["Safety_Valid"] != 1
-        self.bridge_fw_build = int(cp_steer.vl["Steering_Panda_Status"]["Fw_Build"])
+        self.steering_panda_fw_build = int(cp_steer.vl["Steering_Panda_Status"]["Fw_Build"])
       ret.cruiseState.nonAdaptive = cp_dash.vl[bus_cfg.dashstatus_msg]["Conventional_Cruise"] == 1
       # Cruise_State is a bitfield (bit0 HOLD, bit1 READY, bit3 OFF), so == 3 was testing
       # READY+HOLD and missing bare HOLD. It reports stock ACC holding itself, which never
@@ -190,22 +173,22 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
                      (cp_dash.vl[bus_cfg.lkas_state_msg]["LKAS_Alert"] == 2)
 
       self.es_lkas_state_msg = copy.copy(cp_dash.vl[bus_cfg.lkas_state_msg])
-      self.es_brake_msg = copy.copy(cp_es_brake.vl[es_brake_name])
+      self.es_brake_msg = copy.copy(cp_es_brake.vl["ES_Brake"])
 
       # TODO: Hybrid cars don't have ES_Distance, need a replacement
       if not (self.CP.flags & SubaruFlags.HYBRID):
         # AEB_Status 8 is actuation, 4 and 12 its related states; the panda forwards the camera's
         # frame on any of them with pressure
-        ret.stockAeb = (cp_es_distance.vl[es_brake_name]["AEB_Status"] != 0) and \
-                       (cp_es_distance.vl[es_brake_name]["Brake_Pressure"] != 0)
+        ret.stockAeb = (cp_es_distance.vl["ES_Brake"]["AEB_Status"] != 0) and \
+                       (cp_es_distance.vl["ES_Brake"]["Brake_Pressure"] != 0)
 
-        self.es_status_msg = copy.copy(cp_es_brake.vl[es_status_name])
+        self.es_status_msg = copy.copy(cp_es_brake.vl["ES_Status"])
         self.cruise_control_msg = copy.copy(cp_pt.vl["CruiseControl"])
 
     if not (self.CP.flags & SubaruFlags.HYBRID):
-      self.es_distance_msg = copy.copy(cp_es_distance.vl[es_distance_name])
+      self.es_distance_msg = copy.copy(cp_es_distance.vl["ES_Distance"])
     if self.CP.flags & SubaruFlags.CAMERA_BRAKE:
-      self.es_distance_2_msg = copy.copy(cp_es_brake.vl[es_distance_2_name])
+      self.es_distance_2_msg = copy.copy(cp_es_brake.vl["ES_Distance_2"])
 
     self.es_dashstatus_msg = copy.copy(cp_dash.vl[bus_cfg.dashstatus_msg])
     # The camera keeps the wheel rocker's follow-distance setting, 1 to 4, 0 with cruise main off
