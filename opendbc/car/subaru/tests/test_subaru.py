@@ -540,12 +540,13 @@ class TestSubaruSwappedHarness(unittest.TestCase):
         sent = set()
         for counter in range(10):
           # the camera's own state is the panda's copy, and the real ID on the tap is openpilot's
-          ci.update([(0, [CanData(*packer.make_can_msg("ES_Cam_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 2})),
-                          CanData(*packer.make_can_msg("ES_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 5})),
-                          CanData(*packer.make_can_msg("Steering_Panda_Status", 1, {"COUNTER": counter, "Blocking": blocking, "Fw_Build": 0x31A4}))])])
+          _, CS_SP = ci.update([(0, [CanData(*packer.make_can_msg("ES_Cam_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 2})),
+                                     CanData(*packer.make_can_msg("ES_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 5})),
+                                     CanData(*packer.make_can_msg("Steering_Panda_Status", 1,
+                                                                  {"COUNTER": counter, "Blocking": blocking, "Fw_Build": 0x31A4}))])])
           sent |= {(addr, bus) for addr, _, bus in ci.apply(CC, structs.CarControlSP(), 0)[1]}
         assert ci.CS.es_lkas_state_msg["LKAS_Alert"] == 2, car
-        assert ci.CS.steering_panda_fw_build == 0x31A4, car
+        assert CS_SP.steeringPandaFwBuild == 0x31A4, car
         # the heartbeat always, and openpilot's steering and dash frames once the panda holds the camera's back
         assert ci.CS.out.steerFaultTemporary == (not blocking), car
         on_tap = {0x1FFF2000} | ({steering, 0x321, 0x322, 0x323} if blocking else set())

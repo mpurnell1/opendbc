@@ -167,3 +167,4 @@ class CarControlSP:
 class CarStateSP:
   speedLimit: float = auto_field()
   distanceBars: int = auto_field()
+  steeringPandaFwBuild: int = auto_field()
