@@ -258,6 +258,7 @@ class SubaruSafetyFlags(IntFlag):
   PREGLOBAL_ENGINE_H6 = 256
   TURBO_GAS = 512
   DUAL_PANDA = 2048
+  STEERING_PANDA = 4096
 
 
 class SubaruFlags(IntFlag):
@@ -277,6 +278,9 @@ class SubaruFlags(IntFlag):
   ENGINE_TURBO = 2048
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
   DUAL_PANDA = 8192  # inline bridge panda on powertrain bus (0x22F on alt bus)
+  # A second panda across the steering bus of a swapped harness, which the comma reaches on its tap: it sends on
+  # openpilot's steering and dash frames and copies the camera's dash messages back (its status is STEERING_PANDA_FROM_CAM)
+  STEERING_PANDA = 16384
 
   # Static flags
   GLOBAL_GEN2 = 4
@@ -300,6 +304,10 @@ class CanBus:
   camera = 2
 
 
+STEERING_PANDA_TO_CAR = 0x1FFF2000
+STEERING_PANDA_FROM_CAM = 0x1FFF1000
+
+
 @dataclass(frozen=True)
 class SubaruBusConfig:
   pt_bus: Bus
@@ -309,6 +317,10 @@ class SubaruBusConfig:
   steer_bus: Bus
   steer_can: int
   dash_bus: Bus
+  dashstatus_msg: str
+  lkas_state_msg: str
+  infotainment_msg: str
+  steering_panda: bool
   op_steering: bool
   op_long_capable: bool
   camera_echo: bool
@@ -325,6 +337,9 @@ def subaru_bus_config(flags: int) -> SubaruBusConfig:
   # Gen2 stock and dual-panda keep powertrain on alt and steering on main;
   # swapped-harness swaps those CAN pairs so powertrain crosses the relay on main.
   pt_on_alt = gen2 and not swapped
+  steering_panda = swapped and bool(flags & SubaruFlags.STEERING_PANDA)
+  # past a steering panda the tap carries openpilot's own dash messages, and the camera's are the panda's copies
+  dash = "ES_Cam_" if steering_panda else "ES_"
   op_long_capable = (not gen2) or swapped or dual_panda
   return SubaruBusConfig(
     pt_bus=Bus.alt if pt_on_alt else Bus.pt,
@@ -334,7 +349,11 @@ def subaru_bus_config(flags: int) -> SubaruBusConfig:
     steer_bus=Bus.alt if swapped else Bus.pt,
     steer_can=CanBus.alt if swapped else CanBus.main,
     dash_bus=Bus.alt if swapped else Bus.cam,
-    op_steering=not swapped,
+    dashstatus_msg=dash + "DashStatus",
+    lkas_state_msg=dash + "LKAS_State",
+    infotainment_msg=dash + "Infotainment",
+    steering_panda=steering_panda,
+    op_steering=not swapped or steering_panda,
     op_long_capable=op_long_capable,
     camera_echo=op_long_capable and not (preglobal or hybrid),
     disable_eyesight=gen2 and not swapped and not dual_panda,

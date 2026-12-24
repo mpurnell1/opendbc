@@ -11,7 +11,8 @@ from opendbc.car.subaru import subarucan
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
 from opendbc.car import structs
 from opendbc.car.subaru import values
-from opendbc.car.subaru.values import DBC, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CarControllerParams, SubaruFlags, SubaruSafetyFlags, long_tune
+from opendbc.car.subaru.values import DBC, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CarControllerParams, STEERING_PANDA_FROM_CAM, STEERING_PANDA_TO_CAR, SubaruFlags, \
+                                      SubaruSafetyFlags, long_tune
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 import numpy as np
 from opendbc.car.lateral import MAX_LATERAL_ACCEL
@@ -496,6 +497,34 @@ class TestSubaruSwappedHarness(unittest.TestCase):
         ci.update([(0, [])])
         sent |= {(addr, bus) for addr, _, bus in ci.apply(CC, 0)[1]}
       assert sent == {(0x220, 0), (0x221, 0), (0x222, 0), (0x13c, 2), (0x40, 2)}, car
+
+  def test_steering_panda(self):
+    fingerprint = {**self.FINGERPRINT, 1: {0x119: 8, STEERING_PANDA_FROM_CAM: 8, STEERING_PANDA_FROM_CAM | 0x323: 8}}
+    for car, steering in (("SUBARU_OUTBACK", 0x122), ("SUBARU_CROSSTREK_2025", 0x124)):
+      CP = interfaces[car].get_params(car, fingerprint, [], alpha_long=True, is_release=False, docs=False)
+      ci, packer = interfaces[car](CP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
+      assert CP.flags & SubaruFlags.STEERING_PANDA and CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.STEERING_PANDA, car
+      assert CP.steerLimitTimer < 1, car
+
+      CC = structs.CarControl(enabled=True, latActive=True, longActive=True).as_reader()
+      sent = {}
+      for counter in range(10):
+        # the camera's own state comes over the link, and the real ID on the tap is openpilot's copy
+        ci.update([(0, [CanData(*packer.make_can_msg("ES_Cam_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 2})),
+                        CanData(*packer.make_can_msg("ES_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 5}))])])
+        sent.update({(addr, bus): dat for addr, dat, bus in ci.apply(CC, 0)[1]})
+      assert ci.CS.es_lkas_state_msg["LKAS_Alert"] == 2, car
+      assert ci.CS.out.steerFaultTemporary, car
+      for counter in range(2):
+        ci.update([(0, [CanData(*packer.make_can_msg("Steering_Panda_Status", 1, {"COUNTER": counter, "Safety_Valid": 1}))])])
+      assert not ci.CS.out.steerFaultTemporary, car
+      assert {a for a, bus in sent if bus == 1} == {STEERING_PANDA_TO_CAR | a for a in (0, steering, 0x321, 0x322, 0x323)}, car
+      assert not any(a in (steering, 0x321, 0x322, 0x323) for a, _ in sent), car
+      for link in (STEERING_PANDA_TO_CAR | steering, STEERING_PANDA_TO_CAR | 0x322):
+        dat = sent[(link, 1)]
+        assert dat[0] == ((link & 0xFF) + ((link & 0x7FF) >> 8) + sum(dat[1:])) & 0xFF, car
+      heartbeat = sent[(STEERING_PANDA_TO_CAR, 1)]
+      assert int.from_bytes(heartbeat[3:5], "little") == CP.safetyConfigs[0].safetyParam & (SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LKAS_ANGLE), car
 
   def test_secoc_camera_brake(self):
     fingerprint = {**self.FINGERPRINT, 2: {0x22b: 8}}
