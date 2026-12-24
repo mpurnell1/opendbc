@@ -1,5 +1,5 @@
 from opendbc.car import structs
-from opendbc.car.subaru.values import STEERING_PANDA_TO_CAR, CanBus
+from opendbc.car.subaru.values import CanBus
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
@@ -250,12 +250,6 @@ def create_es_dashstatus(packer, frame, dashstatus_msg, enabled, long_enabled, l
   return packer.make_can_msg("ES_DashStatus", CanBus.main, values)
 
 
-def to_steering_panda(msg):
-  # sent on as it is, so the checksum stays that of the car's address
-  addr, dat, _ = msg
-  return STEERING_PANDA_TO_CAR | addr, dat, CanBus.alt
-
-
 def create_steering_panda_heartbeat(packer, frame, enabled, lat_active, safety_param, alternative_experience):
   values = {
     "COUNTER": frame % 0x10,
@@ -266,21 +260,6 @@ def create_steering_panda_heartbeat(packer, frame, enabled, lat_active, safety_p
     "Alternative_Experience": alternative_experience,
   }
   return packer.make_can_msg("Steering_Panda_Heartbeat", CanBus.alt, values)
-
-
-def create_bridge_heartbeat(packer, frame, engage_relay, camera_brake, disable_stock_aeb,
-                            controls_allowed, collision_warning, op_brake_pressure):
-  values = {
-    "COUNTER": frame % 0x10,
-    "Proto_Ver": 1,
-    "Engage_Relay": int(engage_relay),
-    "Camera_Brake": int(camera_brake),
-    "Disable_Stock_AEB": int(disable_stock_aeb),
-    "Controls_Allowed": int(controls_allowed),
-    "LKAS_Collision_Warning": int(collision_warning),
-    "OP_Brake_Pressure": int(op_brake_pressure),
-  }
-  return packer.make_can_msg("ES_Bridge_Heartbeat", CanBus.alt, values)
 
 
 def create_es_brake(packer, frame, es_brake_msg, bus, long_enabled, long_active, brake_value, brake_lamp):
@@ -389,7 +368,7 @@ def create_es_static_2(packer):
 # *** Subaru Pre-global ***
 
 
-def create_brake_status(packer, frame, brake_status_msg, es_brake, bus=CanBus.camera, msg_name="Brake_Status"):
+def create_brake_status(packer, frame, brake_status_msg, es_brake):
   values = {s: brake_status_msg[s] for s in [
     "CHECKSUM",
     "Signal1",
@@ -402,10 +381,10 @@ def create_brake_status(packer, frame, brake_status_msg, es_brake, bus=CanBus.ca
   values["COUNTER"] = frame % 0x10
   values["ES_Brake"] = int(es_brake)
 
-  return packer.make_can_msg(msg_name, bus, values)
+  return packer.make_can_msg("Brake_Status", CanBus.camera, values)
 
 
-def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_pedal, bus=CanBus.camera, msg_name="Throttle"):
+def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_pedal):
   values = {s: throttle_msg[s] for s in [
     "CHECKSUM",
     "Signal1",
@@ -428,7 +407,7 @@ def create_throttle_echo(packer, frame, throttle_msg, throttle_cruise, gas_tap_p
     values["Throttle_Pedal"] = gas_tap_pedal
     values["Throttle_Combo"] = gas_tap_pedal
 
-  return packer.make_can_msg(msg_name, bus, values)
+  return packer.make_can_msg("Throttle", CanBus.camera, values)
 
 
 def subaru_preglobal_checksum(packer, values, addr, checksum_byte=7):
