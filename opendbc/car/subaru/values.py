@@ -258,6 +258,7 @@ class SubaruSafetyFlags(IntFlag):
   PREGLOBAL_ENGINE_H6 = 256
   TURBO_GAS = 512
   STEERING_PANDA = 4096
+  STEERING_BLOCK = 8192  # the steering panda's own mode
 
 
 class SubaruFlags(IntFlag):
@@ -276,8 +277,8 @@ class SubaruFlags(IntFlag):
   # The FA24F 2.4L turbo engine on Outback/Legacy XT, from engine firmware bytes 2c a0 / 2c a2
   ENGINE_TURBO = 2048
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
-  # A second panda across the steering bus of a swapped harness, which the comma reaches on its tap: it sends on
-  # openpilot's steering and dash frames and copies the camera's dash messages back (its status is STEERING_PANDA_FROM_CAM)
+  # A second panda across the steering bus of a swapped harness, which the comma reaches on its tap: it keeps the
+  # camera's steering and dash frames from the car, so openpilot's are the only ones, and copies the dash frames back
   STEERING_PANDA = 16384
 
   # Static flags
@@ -302,10 +303,9 @@ class CanBus:
   camera = 2
 
 
-# The steering panda's link on the tap, the frame's own address in the low 11 bits. 29-bit IDs this high lose
-# arbitration to every frame of the car's
-STEERING_PANDA_TO_CAR = 0x1FFF2000
-STEERING_PANDA_FROM_CAM = 0x1FFF1000
+# The steering panda's status, and its copies of the camera's dash frames at this | their address. 29-bit IDs this
+# high lose arbitration to every frame of the car's
+STEERING_PANDA_COPY = 0x1FFF1000
 
 
 @dataclass(frozen=True)

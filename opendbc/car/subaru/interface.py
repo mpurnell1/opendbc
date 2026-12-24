@@ -4,7 +4,7 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.carstate import CarState
 from opendbc.car.subaru.values import ANGLE_LKAS_CARS, CAR, IMPREZA_2020_ENGINE_25_BYTE, LONG_TUNE, OUTBACK_H6_ENGINE_FW, OUTBACK_TURBO_ENGINE_FW_BYTES, \
-                                      CanBus, CarControllerParams, GLOBAL_ES_ADDR, STEERING_PANDA_FROM_CAM, SubaruFlags, SubaruSafetyFlags, \
+                                      CanBus, CarControllerParams, GLOBAL_ES_ADDR, STEERING_PANDA_COPY, SubaruFlags, SubaruSafetyFlags, \
                                       long_tune, subaru_bus_config
 
 
@@ -22,7 +22,7 @@ class CarInterface(CarInterfaceBase):
       ret.flags |= SubaruFlags.SWAPPED_HARNESS.value
       if 0x22b in fingerprint[CanBus.camera]:
         ret.flags |= SubaruFlags.CAMERA_BRAKE.value
-      if STEERING_PANDA_FROM_CAM in fingerprint[CanBus.alt]:
+      if STEERING_PANDA_COPY in fingerprint[CanBus.alt]:
         ret.flags |= SubaruFlags.STEERING_PANDA.value
     bus_cfg = subaru_bus_config(ret.flags)
     # for HYBRID CARS to be upstreamed, we need:
@@ -36,7 +36,7 @@ class CarInterface(CarInterfaceBase):
 
     # Detect infotainment message sent from the camera
     if bus_cfg.steering_panda:
-      infotainment = (STEERING_PANDA_FROM_CAM | 0x323) in fingerprint[CanBus.alt]
+      infotainment = (STEERING_PANDA_COPY | 0x323) in fingerprint[CanBus.alt]
     else:
       infotainment = 0x323 in fingerprint[2]
     if not (ret.flags & SubaruFlags.PREGLOBAL) and infotainment:

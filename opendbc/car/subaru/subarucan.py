@@ -250,16 +250,8 @@ def create_es_dashstatus(packer, frame, dashstatus_msg, enabled, long_enabled, l
   return packer.make_can_msg("ES_DashStatus", CanBus.main, values)
 
 
-def create_steering_panda_heartbeat(packer, frame, enabled, lat_active, safety_param, alternative_experience):
-  values = {
-    "COUNTER": frame % 0x10,
-    "Engaged": int(enabled),
-    "Engaged_Lateral": int(lat_active),
-    "Version": 1,
-    "Safety_Param": safety_param,
-    "Alternative_Experience": alternative_experience,
-  }
-  return packer.make_can_msg("Steering_Panda_Heartbeat", CanBus.alt, values)
+def create_steering_panda_heartbeat(packer, frame):
+  return packer.make_can_msg("Steering_Panda_Heartbeat", CanBus.alt, {"COUNTER": frame % 0x10, "Version": 1})
 
 
 def create_es_brake(packer, frame, es_brake_msg, bus, long_enabled, long_active, brake_value, brake_lamp):
