@@ -55,6 +55,7 @@
 #define SUBARU_STEERING_PANDA_ADDR_MASK     0x7FFU
 #define MSG_SUBARU_STEERING_PANDA_STATUS    SUBARU_STEERING_PANDA_COPY
 #define MSG_SUBARU_STEERING_PANDA_HEARTBEAT 0x1FFF2000U
+#define SUBARU_PARAM_STEERING_BLOCK         8192U   // the steering panda's own mode
 
 #define SUBARU_BASE_TX_MSGS(alt_bus, lkas_msg) \
   {(lkas_msg),                   SUBARU_MAIN_BUS, 8, .check_relay = true},  \
@@ -509,7 +510,6 @@ static safety_config subaru_init(uint16_t param) {
   safety_setup.subaru_camera_brake = GET_FLAG(param, SUBARU_PARAM_CAMERA_BRAKE);
   const uint16_t SUBARU_PARAM_STEERING_PANDA = 4096;
   safety_setup.subaru_steering_panda = safety_setup.subaru_swapped_harness && GET_FLAG(param, SUBARU_PARAM_STEERING_PANDA);
-  const uint16_t SUBARU_PARAM_STEERING_BLOCK = 8192;
   safety_setup.subaru_steering_block = GET_FLAG(param, SUBARU_PARAM_STEERING_BLOCK);
   safety_setup.subaru_lkas_angle = false;
 #ifdef ALLOW_DEBUG
