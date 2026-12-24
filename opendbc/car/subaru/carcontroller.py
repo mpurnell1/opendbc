@@ -9,8 +9,7 @@ from opendbc.car.lateral import (apply_driver_steer_torque_limits, apply_steer_a
                                common_fault_avoidance, get_max_angle_delta_vm)
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
-from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, STEERING_PANDA_TO_CAR, CanBus, CarControllerParams, SubaruFlags, SubaruSafetyFlags, \
-                                      subaru_bus_config
+from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, CanBus, CarControllerParams, SubaruFlags, subaru_bus_config
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
@@ -97,8 +96,6 @@ class CarController(CarControllerBase, CameraCopiesController):
 
     self.p = CarControllerParams(CP)
     self.bus_cfg = subaru_bus_config(CP.flags)
-    # the mode the steering panda runs: stock gen2 steering, never longitudinal
-    self.steering_panda_param = int(CP.safetyConfigs[0].safetyParam & (SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LKAS_ANGLE))
     self.steer_angles = deque(maxlen=round(STEER_ANGLE_CHANGE_WINDOW / (DT_CTRL * self.p.STEER_STEP)))
     self.packer = CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
@@ -117,11 +114,8 @@ class CarController(CarControllerBase, CameraCopiesController):
     return msgs
 
   def to_steering_bus(self, msg):
-    if not self.bus_cfg.steering_panda:
-      return msg
-    # the steering panda sends it on as it is, so the checksum stays that of the car's address
     addr, dat, _ = msg
-    return STEERING_PANDA_TO_CAR | addr, dat, CanBus.alt
+    return addr, dat, self.bus_cfg.steer_can
 
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators
@@ -153,7 +147,8 @@ class CarController(CarControllerBase, CameraCopiesController):
         self.angle_filter.x = actuators.steeringAngleDeg
 
     bus_cfg = self.bus_cfg
-    if (self.frame % self.p.STEER_STEP) == 0 and bus_cfg.op_steering:
+    op_steering = bus_cfg.op_steering and (CS.steering_panda_blocking or not bus_cfg.steering_panda)
+    if (self.frame % self.p.STEER_STEP) == 0 and op_steering:
       if self.CP.flags & SubaruFlags.LKAS_ANGLE:
         # Panda resets its reference to its newest angle sample on inactive frames sent before it sees the
         # ES_Status engage edge, which may be newer than CarState. Send one more inactive frame after engaging,
@@ -421,7 +416,7 @@ class CarController(CarControllerBase, CameraCopiesController):
           self.throttle_last = cruise_throttle
 
     else:
-      if self.frame % 10 == 0 and bus_cfg.op_steering:
+      if self.frame % 10 == 0 and op_steering:
         can_sends.append(self.to_steering_bus(subarucan.create_es_dashstatus(
           self.packer, self.frame // 10, CS.es_dashstatus_msg, CC.enabled, self.CP.openpilotLongitudinalControl, CC.longActive,
           lead_visible, hud_control.leadDistanceBars, self.brake_lamp, CS.out.brakePressed, CS.out.standstill)))
@@ -436,8 +431,7 @@ class CarController(CarControllerBase, CameraCopiesController):
                                                                                   hud_control.visualAlert)))
 
       if bus_cfg.steering_panda and self.frame % 5 == 0:
-        can_sends.append(subarucan.create_steering_panda_heartbeat(self.packer, self.frame // 5, CC.enabled, CC.latActive,
-                                                                   self.steering_panda_param, self.CP.alternativeExperience & 0xFFFF))
+        can_sends.append(subarucan.create_steering_panda_heartbeat(self.packer, self.frame // 5))
 
       bus = bus_cfg.pt_can
 

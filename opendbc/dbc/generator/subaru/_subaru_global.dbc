@@ -337,10 +337,7 @@ BO_ 536810275 ES_Cam_Infotainment: 8 XXX
 BO_ 536809472 Steering_Panda_Status: 8 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ Relay_Open : 12|1@1+ (1,0) [0|1] "" XXX
- SG_ Controls_Allowed : 13|1@1+ (1,0) [0|1] "" XXX
- SG_ Controls_Allowed_Lateral : 14|1@1+ (1,0) [0|1] "" XXX
- SG_ Safety_Valid : 15|1@1+ (1,0) [0|1] "" XXX
+ SG_ Blocking : 12|1@1+ (1,0) [0|1] "" XXX
  SG_ Version : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ Fault : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ Fw_Build : 32|16@1+ (1,0) [0|65535] "" XXX
@@ -348,11 +345,7 @@ BO_ 536809472 Steering_Panda_Status: 8 XXX
 BO_ 536813568 Steering_Panda_Heartbeat: 8 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ Engaged : 12|1@1+ (1,0) [0|1] "" XXX
- SG_ Engaged_Lateral : 13|1@1+ (1,0) [0|1] "" XXX
  SG_ Version : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ Safety_Param : 24|16@1+ (1,0) [0|65535] "" XXX
- SG_ Alternative_Experience : 40|16@1+ (1,0) [0|65535] "" XXX
 
 CM_ SG_ 64 Throttle_Combo "Throttle Cruise + Pedal";
 CM_ SG_ 313 Brake_Lights "Driver or Cruise Brake on";
