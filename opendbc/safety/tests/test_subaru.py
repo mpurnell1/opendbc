@@ -963,6 +963,22 @@ class TestSubaruGen2SteeringPandaAngleSafety(TestSubaruSteeringPandaBase, TestSu
     self.assertFalse(self._tx(self._to_car("ES_LKAS", {"LKAS_Output": 0, "LKAS_Request": 0})))
 
 
+class TestSubaruGen2SteeringPandaTorqueNoEchoSafety(TestSubaruGen2SteeringPandaTorqueSafety):
+  _safety_param_sp = 0
+  TX_MSGS = TestSubaruGen2SwappedHarnessLongitudinalNoEchoSafety.TX_MSGS + steering_panda_tx_msgs()
+  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen2SwappedHarnessLongitudinalNoEchoSafety.RELAY_MALFUNCTION_ADDRS,
+                             **TestSubaruSteeringPandaBase.TAP_RELAY_MALFUNCTION_ADDRS}
+  FWD_BLACKLISTED_ADDRS = TestSubaruGen2SwappedHarnessLongitudinalNoEchoSafety.FWD_BLACKLISTED_ADDRS
+
+
+class TestSubaruGen2SteeringPandaAngleNoEchoSafety(TestSubaruGen2SteeringPandaAngleSafety):
+  _safety_param_sp = 0
+  TX_MSGS = TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety.TX_MSGS + steering_panda_tx_msgs()
+  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety.RELAY_MALFUNCTION_ADDRS,
+                             **TestSubaruSteeringPandaBase.TAP_RELAY_MALFUNCTION_ADDRS}
+  FWD_BLACKLISTED_ADDRS = TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety.FWD_BLACKLISTED_ADDRS
+
+
 class TestSubaruGen2SteeringPandaStockLongitudinalSafety(TestSubaruSteeringPandaBase, TestSubaruGen2SwappedHarnessStockLongitudinalSafety,
                                                          TestSubaruGen2TorqueSafetyBase):
   SAFETY_PARAM = TestSubaruGen2SwappedHarnessStockLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.STEERING_PANDA
