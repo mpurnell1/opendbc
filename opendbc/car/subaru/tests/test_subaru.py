@@ -542,6 +542,10 @@ class TestSubaruSwappedHarness(unittest.TestCase):
                         CanData(*packer.make_can_msg("ES_LKAS_State", 1, {"COUNTER": counter, "LKAS_Alert": 5}))])])
         sent.update({(addr, bus): dat for addr, dat, bus in ci.apply(CC, structs.CarControlSP(), 0)[1]})
       assert ci.CS.es_lkas_state_msg["LKAS_Alert"] == 2, car
+      assert ci.CS.out.steerFaultTemporary, car
+      for counter in range(2):
+        ci.update([(0, [CanData(*packer.make_can_msg("Steering_Panda_Status", 1, {"COUNTER": counter, "Safety_Valid": 1}))])])
+      assert not ci.CS.out.steerFaultTemporary, car
       assert {a for a, bus in sent if bus == 1} == {0x2000, 0x2000 | steering, 0x2321, 0x2322, 0x2323}, car
       assert not any(a in (steering, 0x321, 0x322, 0x323) for a, _ in sent), car
       for link in (0x2000 | steering, 0x2322):

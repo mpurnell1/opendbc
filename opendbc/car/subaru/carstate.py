@@ -176,6 +176,9 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
         elif gate_angle < HIGH_ANGLE_RESTORE_DEG or not gate_armed:
           self.high_angle_cut = False
       ret.steerFaultTemporary = cp_steer.vl["Steering_Torque"]["Steer_Warning"] == 1 or self.high_angle_cut
+      if bus_cfg.steering_panda:
+        # out of the car's mode or with a fault of its own, the steering panda is not sending openpilot's steering on
+        ret.steerFaultTemporary |= cp_steer.vl["Steering_Panda_Status"]["Safety_Valid"] != 1
       ret.cruiseState.nonAdaptive = cp_dash.vl[bus_cfg.dashstatus_msg]["Conventional_Cruise"] == 1
       # Cruise_State is a bitfield (bit0 HOLD, bit1 READY, bit3 OFF), so == 3 was testing
       # READY+HOLD and missing bare HOLD. It reports stock ACC holding itself, which never
