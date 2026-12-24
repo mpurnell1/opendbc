@@ -179,6 +179,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
       if bus_cfg.steering_panda:
         # out of the car's mode or with a fault of its own, the steering panda is not sending openpilot's steering on
         ret.steerFaultTemporary |= cp_steer.vl["Steering_Panda_Status"]["Safety_Valid"] != 1
+        self.bridge_fw_build = int(cp_steer.vl["Steering_Panda_Status"]["Fw_Build"])
       ret.cruiseState.nonAdaptive = cp_dash.vl[bus_cfg.dashstatus_msg]["Conventional_Cruise"] == 1
       # Cruise_State is a bitfield (bit0 HOLD, bit1 READY, bit3 OFF), so == 3 was testing
       # READY+HOLD and missing bare HOLD. It reports stock ACC holding itself, which never
