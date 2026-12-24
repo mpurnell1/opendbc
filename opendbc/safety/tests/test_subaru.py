@@ -277,8 +277,13 @@ class TestSubaruGen2TorqueStockLongitudinalSafety(TestSubaruStockLongitudinalSaf
 
   TX_MSGS = lkas_tx_msgs(SUBARU_ALT_BUS)
 class TestSubaruGen1LongitudinalSafety(TestSubaruLongitudinalSafetyBase, TestSubaruTorqueSafetyBase):
+  """Gen1 long feeds the camera the response its own command expects: openpilot's copies of
+  Brake_Status and Throttle replace the car's on the camera bus, free to say anything about ES braking
+  and cruise throttle, honest about the driver's pedals, except the standstill gas tap."""
   SAFETY_PARAM = SubaruSafetyFlags.LONG
-  TX_MSGS = lkas_tx_msgs(SUBARU_MAIN_BUS) + long_tx_msgs(SUBARU_MAIN_BUS)
+  TX_MSGS = lkas_tx_msgs(SUBARU_MAIN_BUS) + long_tx_msgs(SUBARU_MAIN_BUS) + \
+            [[SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
+  FWD_BLACKLISTED_ADDRS = {2: TestSubaruLongitudinalSafetyBase.FWD_BLACKLISTED_ADDRS[2], 0: [SubaruMsg.Brake_Status, SubaruMsg.Throttle]}
 
   def _cam_brake_forwarded(self):
     return self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Brake) == SUBARU_MAIN_BUS
@@ -415,18 +420,7 @@ class TestSubaruGen1LongitudinalSafety(TestSubaruLongitudinalSafetyBase, TestSub
 
   RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_LKAS, SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State,
                                                SubaruMsg.ES_Infotainment, SubaruMsg.ES_Brake, SubaruMsg.ES_Status,
-                                               SubaruMsg.ES_Distance)}
-
-
-class TestSubaruGen1LongitudinalCameraEchoSafety(TestSubaruGen1LongitudinalSafety):
-  """Gen1 long feeding the camera the response its own command expects: openpilot's copies of
-  Brake_Status and Throttle replace the car's on the camera bus, free to say anything about ES braking
-  and cruise throttle, honest about the driver's pedals, except the standstill gas tap."""
-  _safety_param_sp = SubaruSafetyFlagsSP.CAMERA_ECHO
-  TX_MSGS = lkas_tx_msgs(SUBARU_MAIN_BUS) + long_tx_msgs(SUBARU_MAIN_BUS) + \
-            [[SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
-  FWD_BLACKLISTED_ADDRS = {2: TestSubaruLongitudinalSafetyBase.FWD_BLACKLISTED_ADDRS[2], 0: [SubaruMsg.Brake_Status, SubaruMsg.Throttle]}
-  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen1LongitudinalSafety.RELAY_MALFUNCTION_ADDRS,
+                                               SubaruMsg.ES_Distance),
                              SUBARU_CAM_BUS: (SubaruMsg.Brake_Status, SubaruMsg.Throttle)}
 
   def _cam_brake_status_msg(self, es_brake, brake):
@@ -488,17 +482,17 @@ class TestSubaruGen1LongitudinalCameraEchoSafety(TestSubaruGen1LongitudinalSafet
         self.assertEqual(controls_allowed and v_ms < 2., self._tx(self._cam_throttle_msg(5, 0)), (controls_allowed, v_ms))
 
 
-class TestSubaruGen1LongitudinalStopAndGoSafety(TestSubaruGen1LongitudinalCameraEchoSafety):
-  _safety_param_sp = SubaruSafetyFlagsSP.CAMERA_ECHO | SubaruSafetyFlagsSP.STOP_AND_GO
+class TestSubaruGen1LongitudinalStopAndGoSafety(TestSubaruGen1LongitudinalSafety):
+  _safety_param_sp = SubaruSafetyFlagsSP.STOP_AND_GO
 
-  TX_MSGS = TestSubaruGen1LongitudinalCameraEchoSafety.TX_MSGS + [[SubaruMsg.Brake_Pedal, SUBARU_CAM_BUS]]
-  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen1LongitudinalCameraEchoSafety.RELAY_MALFUNCTION_ADDRS,
-                             SUBARU_CAM_BUS: (*TestSubaruGen1LongitudinalCameraEchoSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_CAM_BUS], SubaruMsg.Brake_Pedal)}
-  FWD_BLACKLISTED_ADDRS = {**TestSubaruGen1LongitudinalCameraEchoSafety.FWD_BLACKLISTED_ADDRS,
-                           SUBARU_MAIN_BUS: [*TestSubaruGen1LongitudinalCameraEchoSafety.FWD_BLACKLISTED_ADDRS[SUBARU_MAIN_BUS], SubaruMsg.Brake_Pedal]}
+  TX_MSGS = TestSubaruGen1LongitudinalSafety.TX_MSGS + [[SubaruMsg.Brake_Pedal, SUBARU_CAM_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen1LongitudinalSafety.RELAY_MALFUNCTION_ADDRS,
+                             SUBARU_CAM_BUS: (*TestSubaruGen1LongitudinalSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_CAM_BUS], SubaruMsg.Brake_Pedal)}
+  FWD_BLACKLISTED_ADDRS = {**TestSubaruGen1LongitudinalSafety.FWD_BLACKLISTED_ADDRS,
+                           SUBARU_MAIN_BUS: [*TestSubaruGen1LongitudinalSafety.FWD_BLACKLISTED_ADDRS[SUBARU_MAIN_BUS], SubaruMsg.Brake_Pedal]}
 
 
-class TestSubaruGen1LongitudinalStockAebOffSafety(TestSubaruGen1LongitudinalCameraEchoSafety):
+class TestSubaruGen1LongitudinalStockAebOffSafety(TestSubaruGen1LongitudinalSafety):
   """ALT_EXP_DISABLE_STOCK_AEB: the camera's ES burst stays openpilot's through its AEB claim, its warning and
   its pre-charge, as stock openpilot does."""
 
@@ -532,7 +526,7 @@ class TestSubaruGen1LongitudinalStockAebOffSafety(TestSubaruGen1LongitudinalCame
     self._burst_stays_ours([self._cam_brake_msg(0, 100, active=1)])
 
 
-class TestSubaruGen1AscentLongitudinalSafety(TestSubaruGen1LongitudinalCameraEchoSafety):
+class TestSubaruGen1AscentLongitudinalSafety(TestSubaruGen1LongitudinalSafety):
   """The Ascent's gas ceiling and brake cap are the ones its car code clips to."""
   SAFETY_PARAM = SubaruSafetyFlags.LONG | SubaruSafetyFlags.ASCENT
   MAX_BRAKE = long_tune(CAR.SUBARU_ASCENT)["BRAKE_MAX"]
@@ -753,25 +747,19 @@ class TestSubaruGen1AngleLongitudinalSafety(TestSubaruLongitudinalSafetyBase, Te
   ANGLE_CRUISE_BUS = SUBARU_CAM_BUS
   FLAGS = SubaruSafetyFlags.LKAS_ANGLE | SubaruSafetyFlags.LONG
   SAFETY_PARAM = FLAGS
-  TX_MSGS = lkas_tx_msgs(SUBARU_MAIN_BUS, SubaruMsg.ES_LKAS_ANGLE) + long_tx_msgs(SUBARU_MAIN_BUS)
+  TX_MSGS = lkas_tx_msgs(SUBARU_MAIN_BUS, SubaruMsg.ES_LKAS_ANGLE) + long_tx_msgs(SUBARU_MAIN_BUS) + \
+            [[SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
   RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status,
-                                               SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment)}
+                                               SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment),
+                             SUBARU_CAM_BUS: (SubaruMsg.Brake_Status, SubaruMsg.Throttle)}
   FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status,
-                                            SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment]}
+                                            SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment],
+                           SUBARU_MAIN_BUS: [SubaruMsg.Brake_Status, SubaruMsg.Throttle]}
 
   def _set_speed(self, speed):
     # the angle tests' _speed_msg takes m/s
     for _ in range(6):
       self.assertTrue(self._rx(self._speed_msg(speed)))
-
-
-class TestSubaruGen1AngleLongitudinalCameraEchoSafety(TestSubaruGen1AngleLongitudinalSafety):
-  _safety_param_sp = SubaruSafetyFlagsSP.CAMERA_ECHO
-  TX_MSGS = TestSubaruGen1AngleLongitudinalSafety.TX_MSGS + [[SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
-  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen1AngleLongitudinalSafety.RELAY_MALFUNCTION_ADDRS,
-                             SUBARU_CAM_BUS: (SubaruMsg.Brake_Status, SubaruMsg.Throttle)}
-  FWD_BLACKLISTED_ADDRS = {**TestSubaruGen1AngleLongitudinalSafety.FWD_BLACKLISTED_ADDRS,
-                           SUBARU_MAIN_BUS: [SubaruMsg.Brake_Status, SubaruMsg.Throttle]}
 
 
 class TestSubaruReleaseSafety(unittest.TestCase):
