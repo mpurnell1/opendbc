@@ -69,7 +69,7 @@ def steering_panda_tx_msgs():
   return [[addr, SUBARU_ALT_BUS] for addr in (STEERING_PANDA_HEARTBEAT, *CAMERA_STEERING_ADDRS)]
 
 
-CAMERA_STEERING_ADDRS = [SubaruMsg.ES_LKAS, SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment]
+CAMERA_STEERING_ADDRS: list[int] = [SubaruMsg.ES_LKAS, SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment]
 
 
 def fwd_blacklisted_addr(lkas_msg=SubaruMsg.ES_LKAS):
