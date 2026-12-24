@@ -258,6 +258,7 @@ class SubaruSafetyFlags(IntFlag):
   TURBO_GAS = 512
   PREGLOBAL_LKAS_BUTTON = 1024
   DUAL_PANDA = 2048
+  STEERING_PANDA = 4096
 
 
 class SubaruFlags(IntFlag):
