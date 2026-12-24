@@ -78,6 +78,11 @@
   {MSG_SUBARU_Brake_Status,      SUBARU_CAM_BUS,  8, .check_relay = true}, \
   {MSG_SUBARU_Throttle,          SUBARU_CAM_BUS,  8, .check_relay = true}, \
 
+// a manual parking brake car's camera cancels cruise about four seconds into a stop: openpilot's copy of
+// Brake_Pedal keeps its standstill timer from running out (sunnypilot/car/subaru/stop_and_go.py)
+#define SUBARU_LONG_STOP_AND_GO_TX_MSGS \
+  {MSG_SUBARU_Brake_Pedal,       SUBARU_CAM_BUS,  8, .check_relay = true}, \
+
 #define SUBARU_COMMON_LONG_TX_MSGS(alt_bus) \
   {MSG_SUBARU_ES_Distance,       (alt_bus),       8, .check_relay = true, .disable_static_blocking = true}, \
   {MSG_SUBARU_ES_Brake,          (alt_bus),       8, .check_relay = true, .disable_static_blocking = true}, \
@@ -115,7 +120,7 @@
   SUBARU_LKAS_ANGLE_RX_CHECKS(alt_bus, cruise_bus) \
   {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
-// Camera echo (safety_setup.subaru_camera_echo): the camera faults about half a second after the
+// Camera echo: the camera faults about half a second after the
 // car's brake echo or cruise throttle stops matching its own ACC command, and takes PCB and LDW with
 // it. Under openpilot longitudinal its Brake_Status and Throttle are openpilot's copies carrying the
 // response its command expects; the driver's pedals in them stay true to the car, except the stock
@@ -454,12 +459,14 @@ static safety_config subaru_init(uint16_t param) {
   static const CanMsg SUBARU_LONG_TX_MSGS[] = {
     SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS)
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
+    SUBARU_CAMERA_ECHO_TX_MSGS
   };
 
-  static const CanMsg SUBARU_LONG_ECHO_TX_MSGS[] = {
+  static const CanMsg SUBARU_LONG_WITH_STOP_AND_GO_TX_MSGS[] = {
     SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS)
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
     SUBARU_CAMERA_ECHO_TX_MSGS
+    SUBARU_LONG_STOP_AND_GO_TX_MSGS
   };
 
   static const CanMsg SUBARU_GEN2_LONG_TX_MSGS[] = {
@@ -485,11 +492,6 @@ static safety_config subaru_init(uint16_t param) {
   };
 
   static const CanMsg SUBARU_LKAS_ANGLE_LONG_TX_MSGS[] = {
-    SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_ANGLE)
-    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
-  };
-
-  static const CanMsg SUBARU_LKAS_ANGLE_LONG_ECHO_TX_MSGS[] = {
     SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_ANGLE)
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
     SUBARU_CAMERA_ECHO_TX_MSGS
@@ -518,18 +520,14 @@ static safety_config subaru_init(uint16_t param) {
   {MSG_SUBARU_ES_Status,         SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true}, \
 
   static const CanMsg SUBARU_SWAPPED_HARNESS_TX_MSGS[] = {SUBARU_COMMON_TX_MSGS(SUBARU_MAIN_BUS)};
-  static const CanMsg SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS[] = {SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)};
-  static const CanMsg SUBARU_SWAPPED_HARNESS_LONG_ECHO_TX_MSGS[] = {SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS) SUBARU_CAMERA_ECHO_TX_MSGS};
-  static const CanMsg SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS[] = {SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_LONG_TX_MSGS};
-  static const CanMsg SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_ECHO_TX_MSGS[] = {SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_LONG_TX_MSGS SUBARU_CAMERA_ECHO_TX_MSGS};
+  static const CanMsg SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS[] = {SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS) SUBARU_CAMERA_ECHO_TX_MSGS};
+  static const CanMsg SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS[] = {SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_LONG_TX_MSGS SUBARU_CAMERA_ECHO_TX_MSGS};
 
   static const CanMsg SUBARU_STEERING_PANDA_STOCK_LONG_TX_MSGS[] = {SUBARU_COMMON_TX_MSGS(SUBARU_MAIN_BUS) SUBARU_STEERING_PANDA_TX_MSGS};
-  static const CanMsg SUBARU_STEERING_PANDA_LONG_TX_MSGS[] = {SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS) SUBARU_STEERING_PANDA_TX_MSGS};
-  static const CanMsg SUBARU_STEERING_PANDA_LONG_ECHO_TX_MSGS[] = {SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS) SUBARU_CAMERA_ECHO_TX_MSGS
-                                                                    SUBARU_STEERING_PANDA_TX_MSGS};
-  static const CanMsg SUBARU_STEERING_PANDA_CAMERA_BRAKE_TX_MSGS[] = {SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_LONG_TX_MSGS SUBARU_STEERING_PANDA_TX_MSGS};
-  static const CanMsg SUBARU_STEERING_PANDA_CAMERA_BRAKE_ECHO_TX_MSGS[] = {SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_LONG_TX_MSGS SUBARU_CAMERA_ECHO_TX_MSGS
-                                                                            SUBARU_STEERING_PANDA_TX_MSGS};
+  static const CanMsg SUBARU_STEERING_PANDA_LONG_TX_MSGS[] = {SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS) SUBARU_CAMERA_ECHO_TX_MSGS
+                                                               SUBARU_STEERING_PANDA_TX_MSGS};
+  static const CanMsg SUBARU_STEERING_PANDA_CAMERA_BRAKE_TX_MSGS[] = {SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_LONG_TX_MSGS SUBARU_CAMERA_ECHO_TX_MSGS
+                                                                       SUBARU_STEERING_PANDA_TX_MSGS};
 
   const uint16_t SUBARU_PARAM_GEN2 = 1;
   const uint16_t SUBARU_PARAM_SWAPPED_HARNESS = 64;
@@ -548,8 +546,6 @@ static safety_config subaru_init(uint16_t param) {
 #endif
 
   subaru_common_init();
-  const uint16_t SUBARU_PARAM_SP_CAMERA_ECHO = 2;
-  safety_setup.subaru_camera_echo = GET_FLAG(safety_setup.current_safety_param_sp, SUBARU_PARAM_SP_CAMERA_ECHO);
 
   safety_setup.subaru_longitudinal = false;
   safety_setup.subaru_ascent = false;
@@ -607,26 +603,14 @@ static safety_config subaru_init(uint16_t param) {
       if (!safety_setup.subaru_longitudinal) {
         SET_TX_MSGS(SUBARU_STEERING_PANDA_STOCK_LONG_TX_MSGS, ret);
       } else if (safety_setup.subaru_camera_brake) {
-        if (safety_setup.subaru_camera_echo) {
-          SET_TX_MSGS(SUBARU_STEERING_PANDA_CAMERA_BRAKE_ECHO_TX_MSGS, ret);
-        } else {
-          SET_TX_MSGS(SUBARU_STEERING_PANDA_CAMERA_BRAKE_TX_MSGS, ret);
-        }
-      } else if (safety_setup.subaru_camera_echo) {
-        SET_TX_MSGS(SUBARU_STEERING_PANDA_LONG_ECHO_TX_MSGS, ret);
+        SET_TX_MSGS(SUBARU_STEERING_PANDA_CAMERA_BRAKE_TX_MSGS, ret);
       } else {
         SET_TX_MSGS(SUBARU_STEERING_PANDA_LONG_TX_MSGS, ret);
       }
     } else if (!safety_setup.subaru_longitudinal) {
       SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_TX_MSGS, ret);
     } else if (safety_setup.subaru_camera_brake) {
-      if (safety_setup.subaru_camera_echo) {
-        SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_ECHO_TX_MSGS, ret);
-      } else {
-        SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS, ret);
-      }
-    } else if (safety_setup.subaru_camera_echo) {
-      SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_LONG_ECHO_TX_MSGS, ret);
+      SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS, ret);
     } else {
       SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS, ret);
     }
@@ -639,8 +623,7 @@ static safety_config subaru_init(uint16_t param) {
     static const RxCheck subaru_lkas_angle_long_rx_checks[] = {
       SUBARU_LKAS_ANGLE_LONG_RX_CHECKS(SUBARU_MAIN_BUS, SUBARU_CAM_BUS)
     };
-    ret = safety_setup.subaru_camera_echo ? BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_ECHO_TX_MSGS) : \
-                                            BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_TX_MSGS);
+    ret = BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_TX_MSGS);
   } else if (safety_setup.subaru_lkas_angle) {
     static const RxCheck subaru_lkas_angle_rx_checks[] = {
       SUBARU_LKAS_ANGLE_RX_CHECKS(SUBARU_MAIN_BUS, SUBARU_CAM_BUS)
@@ -656,7 +639,7 @@ static safety_config subaru_init(uint16_t param) {
     static const RxCheck subaru_long_rx_checks[] = {
       SUBARU_LONG_RX_CHECKS(SUBARU_MAIN_BUS)
     };
-    ret = safety_setup.subaru_camera_echo ? BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_ECHO_TX_MSGS) : \
+    ret = safety_setup.subaru_stop_and_go ? BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_WITH_STOP_AND_GO_TX_MSGS) : \
                                             BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_TX_MSGS);
   } else {
     static const RxCheck subaru_rx_checks[] = {
