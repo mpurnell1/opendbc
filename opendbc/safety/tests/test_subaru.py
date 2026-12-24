@@ -80,8 +80,8 @@ def dual_panda_tx_msgs(lkas_msg=SubaruMsg.ES_LKAS, camera_brake=False):
   return base + alt_long
 
 
-LINK_TO_CAR = 0x2000
-LINK_FROM_CAM = 0x1000
+LINK_TO_CAR = 0x1FFF2000
+LINK_FROM_CAM = 0x1FFF1000
 LINK_ADDRS = [*range(LINK_FROM_CAM, LINK_FROM_CAM + 0x800), *range(LINK_TO_CAR, LINK_TO_CAR + 0x800)]
 
 

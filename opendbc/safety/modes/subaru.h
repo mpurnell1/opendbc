@@ -57,9 +57,9 @@
 
 // a second panda across the steering bus of a swapped harness steers for openpilot: on the tap, frames for the car go
 // to it under SUBARU_LINK_TO_CAR | their address, sent on as they are, and it sends the camera's under
-// SUBARU_LINK_FROM_CAM | theirs with the checksum of the new address
-#define SUBARU_LINK_TO_CAR        0x2000U
-#define SUBARU_LINK_FROM_CAM      0x1000U
+// SUBARU_LINK_FROM_CAM | theirs with the checksum of the new address. 29-bit IDs that lose arbitration to all the car's
+#define SUBARU_LINK_TO_CAR        0x1FFF2000U
+#define SUBARU_LINK_FROM_CAM      0x1FFF1000U
 #define SUBARU_LINK_ADDR_MASK     0x7FFU
 #define MSG_SUBARU_LINK_HEARTBEAT SUBARU_LINK_TO_CAR
 
@@ -172,7 +172,8 @@ static uint8_t subaru_get_counter(const CANPacket_t *msg) {
 
 static uint32_t subaru_compute_checksum(const CANPacket_t *msg) {
   uint32_t len = GET_LEN(msg);
-  uint8_t checksum = (uint8_t)(msg->addr) + (uint8_t)((unsigned int)(msg->addr) >> 8U);
+  const unsigned int addr = msg->addr;
+  uint8_t checksum = (uint8_t)addr + (uint8_t)(addr >> 8U) + (uint8_t)(addr >> 16U) + (uint8_t)(addr >> 24U);
   for (uint32_t i = 1U; i < len; i++) {
     checksum += (uint8_t)msg->data[i];
   }
