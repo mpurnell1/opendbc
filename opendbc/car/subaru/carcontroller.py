@@ -215,11 +215,11 @@ class CarController(CarControllerBase, CameraCopiesController):
       if self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.DISABLE_STOCK_AEB:
         self.stock_aeb = False
       elif self.stock_aeb:
-        # pre-global hands the brake back once the camera asks for none, warning or not (subaru_preglobal.h)
-        cam_holds = cam_aeb and (cam_brake > 0 or not (self.CP.flags & SubaruFlags.PREGLOBAL))
+        # pre-global keeps the camera's frame through a warning with no pressure only while openpilot asks none (subaru_preglobal.h)
+        cam_holds = cam_aeb and (cam_brake > 0 or self.brake_last == 0 or not (self.CP.flags & SubaruFlags.PREGLOBAL))
         self.stock_aeb = cam_holds or cam_brake > self.brake_last
       else:
-        self.stock_aeb = cam_aeb and cam_brake > 0 and cam_brake >= self.brake_last
+        self.stock_aeb = cam_aeb and (cam_brake > 0 or bool(self.CP.flags & SubaruFlags.PREGLOBAL)) and cam_brake >= self.brake_last
 
     if CC.longActive:
       # The stock lookup has no speed term, so zero requested accel always commands
