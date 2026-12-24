@@ -9,7 +9,8 @@ from opendbc.car.lateral import (apply_driver_steer_torque_limits, apply_steer_a
                                common_fault_avoidance, get_max_angle_delta_vm)
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
-from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, CanBus, CarControllerParams, SubaruFlags, SubaruSafetyFlags, subaru_bus_config
+from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, STEERING_PANDA_TO_CAR, CanBus, CarControllerParams, SubaruFlags, SubaruSafetyFlags, \
+                                      subaru_bus_config
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
@@ -98,6 +99,8 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
 
     self.p = CarControllerParams(CP)
     self.bus_cfg = subaru_bus_config(CP.flags)
+    # the mode the steering panda runs: stock gen2 steering, never longitudinal
+    self.steering_panda_param = int(CP.safetyConfigs[0].safetyParam & (SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LKAS_ANGLE))
     self.steer_angles = deque(maxlen=round(STEER_ANGLE_CHANGE_WINDOW / (DT_CTRL * self.p.STEER_STEP)))
     self.packer = CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
@@ -116,7 +119,11 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
     return msgs
 
   def to_steering_bus(self, msg):
-    return subarucan.to_steering_panda(msg) if self.bus_cfg.steering_panda else msg
+    if not self.bus_cfg.steering_panda:
+      return msg
+    # the steering panda sends it on as it is, so the checksum stays that of the car's address
+    addr, dat, _ = msg
+    return STEERING_PANDA_TO_CAR | addr, dat, CanBus.alt
 
   def update(self, CC, CC_SP, CS, now_nanos):
     actuators = CC.actuators
@@ -420,24 +427,22 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
 
     else:
       if self.frame % 10 == 0 and bus_cfg.op_steering:
-        dash = [subarucan.create_es_dashstatus(self.packer, self.frame // 10, CS.es_dashstatus_msg,
-                                               CC.enabled, self.CP.openpilotLongitudinalControl, CC.longActive,
-                                               lead_visible, hud_control.leadDistanceBars,
-                                               self.brake_lamp, CS.out.brakePressed, CS.out.standstill),
-                subarucan.create_es_lkas_state(self.packer, self.frame // 10, CS.es_lkas_state_msg, CC.enabled, CC.latActive,
-                                               CS.out.cruiseState.available,
-                                               self.CP.openpilotLongitudinalControl, CC.longActive,
-                                               CS.out.standstill, hud_control.visualAlert,
-                                               hud_control.leftLaneVisible, hud_control.rightLaneVisible,
-                                               hud_control.leftLaneDepart, hud_control.rightLaneDepart)]
+        can_sends.append(self.to_steering_bus(subarucan.create_es_dashstatus(
+          self.packer, self.frame // 10, CS.es_dashstatus_msg, CC.enabled, self.CP.openpilotLongitudinalControl, CC.longActive,
+          lead_visible, hud_control.leadDistanceBars, self.brake_lamp, CS.out.brakePressed, CS.out.standstill)))
+
+        can_sends.append(self.to_steering_bus(subarucan.create_es_lkas_state(
+          self.packer, self.frame // 10, CS.es_lkas_state_msg, CC.enabled, CC.latActive, CS.out.cruiseState.available,
+          self.CP.openpilotLongitudinalControl, CC.longActive, CS.out.standstill, hud_control.visualAlert,
+          hud_control.leftLaneVisible, hud_control.rightLaneVisible, hud_control.leftLaneDepart, hud_control.rightLaneDepart)))
+
         if self.CP.flags & SubaruFlags.SEND_INFOTAINMENT:
-          dash.append(subarucan.create_es_infotainment(self.packer, self.frame // 10, CS.es_infotainment_msg, hud_control.visualAlert))
-        can_sends.extend(self.to_steering_bus(msg) for msg in dash)
+          can_sends.append(self.to_steering_bus(subarucan.create_es_infotainment(self.packer, self.frame // 10, CS.es_infotainment_msg,
+                                                                                  hud_control.visualAlert)))
 
       if bus_cfg.steering_panda and self.frame % 5 == 0:
-        steering_param = SubaruSafetyFlags.GEN2 | (SubaruSafetyFlags.LKAS_ANGLE if self.CP.flags & SubaruFlags.LKAS_ANGLE else 0)
         can_sends.append(subarucan.create_steering_panda_heartbeat(self.packer, self.frame // 5, CC.enabled, CC.latActive,
-                                                                   int(steering_param), self.CP.alternativeExperience & 0xFFFF))
+                                                                   self.steering_panda_param, self.CP.alternativeExperience & 0xFFFF))
 
       bus = bus_cfg.pt_can
 

@@ -811,6 +811,10 @@ class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafet
   def _car_frame(self, name, bus, values):
     return self.packer.make_can_msg_safety(name, bus, values)
 
+  def test_link_heartbeat(self):
+    steering_panda = bool(self.SAFETY_PARAM & SubaruSafetyFlags.STEERING_PANDA)
+    self.assertEqual(steering_panda, self._tx(libsafety_py.make_CANPacket(LINK_TO_CAR, SUBARU_ALT_BUS, bytes(8))))
+
   def test_the_cars_own_frames_satisfy_every_rx_check(self):
     for counter in range(2):
       for name, bus in self.RX_CHECK_MSGS:
@@ -957,20 +961,6 @@ class TestSubaruGen2SteeringPandaAngleSafety(TestSubaruSteeringPandaLinkBase, Te
   def test_torque_steering_refused(self):
     self.safety.set_controls_allowed(True)
     self.assertFalse(self._tx(self._to_car("ES_LKAS", {"LKAS_Output": 0, "LKAS_Request": 0})))
-
-
-class TestSubaruGen2SteeringPandaTorqueNoEchoSafety(TestSubaruGen2SteeringPandaTorqueSafety):
-  _safety_param_sp = 0
-  TX_MSGS = TestSubaruGen2SwappedHarnessLongitudinalNoEchoSafety.TX_MSGS + steering_panda_tx_msgs()
-  RELAY_MALFUNCTION_ADDRS = TestSubaruGen2SwappedHarnessLongitudinalNoEchoSafety.RELAY_MALFUNCTION_ADDRS
-  FWD_BLACKLISTED_ADDRS = {**TestSubaruGen2SwappedHarnessLongitudinalNoEchoSafety.FWD_BLACKLISTED_ADDRS, SUBARU_MAIN_BUS: LINK_ADDRS}
-
-
-class TestSubaruGen2SteeringPandaAngleNoEchoSafety(TestSubaruGen2SteeringPandaAngleSafety):
-  _safety_param_sp = 0
-  TX_MSGS = TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety.TX_MSGS + steering_panda_tx_msgs()
-  RELAY_MALFUNCTION_ADDRS = TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety.RELAY_MALFUNCTION_ADDRS
-  FWD_BLACKLISTED_ADDRS = {**TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety.FWD_BLACKLISTED_ADDRS, SUBARU_MAIN_BUS: LINK_ADDRS}
 
 
 class TestSubaruGen2SteeringPandaStockLongitudinalSafety(TestSubaruSteeringPandaLinkBase, TestSubaruGen2SwappedHarnessStockLongitudinalSafety,

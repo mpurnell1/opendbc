@@ -35,7 +35,10 @@ class CarInterface(CarInterfaceBase):
     ret.autoResumeSng = False
 
     # Detect infotainment message sent from the camera
-    infotainment = (STEERING_PANDA_FROM_CAM | 0x323) in fingerprint[CanBus.alt] if bus_cfg.steering_panda else 0x323 in fingerprint[2]
+    if bus_cfg.steering_panda:
+      infotainment = (STEERING_PANDA_FROM_CAM | 0x323) in fingerprint[CanBus.alt]
+    else:
+      infotainment = 0x323 in fingerprint[2]
     if not (ret.flags & SubaruFlags.PREGLOBAL) and infotainment:
       ret.flags |= SubaruFlags.SEND_INFOTAINMENT.value
 
