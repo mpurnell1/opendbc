@@ -338,9 +338,7 @@ BO_ 536809472 Steering_Panda_Status: 8 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
  SG_ Blocking : 12|1@1+ (1,0) [0|1] "" XXX
- SG_ Version : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ Fault : 24|8@1+ (1,0) [0|255] "" XXX
- SG_ Fw_Build : 32|16@1+ (1,0) [0|65535] "" XXX
+ SG_ Fw_Build : 16|16@1+ (1,0) [0|65535] "" XXX
 
 BO_ 536813568 Steering_Panda_Heartbeat: 8 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
