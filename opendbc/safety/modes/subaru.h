@@ -458,6 +458,12 @@ static bool subaru_fwd_hook(int bus_num, int addr) {
     block_msg = safety_setup.subaru_longitudinal && !pt_on_alt && !safety.subaru_stock_aeb;
   }
 
+  // a steering panda's link frames are for the two pandas, on the car's side of its relay
+  const uint32_t link = es_addr & ~SUBARU_LINK_ADDR_MASK;
+  if (((unsigned int)bus_num == SUBARU_MAIN_BUS) && ((link == SUBARU_LINK_TO_CAR) || (link == SUBARU_LINK_FROM_CAM))) {
+    block_msg = true;
+  }
+
   return block_msg;
 }
 
