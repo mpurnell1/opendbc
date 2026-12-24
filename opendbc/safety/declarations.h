@@ -418,7 +418,6 @@ typedef struct {
   bool subaru_turbo_gas;
   bool subaru_swapped_harness;
   bool subaru_camera_brake;
-  bool subaru_dual_panda;
   bool subaru_steering_panda;
   bool subaru_pg_reversed_driver_torque;
   bool subaru_pg_outback_2018_torque;

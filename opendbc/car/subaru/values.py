@@ -257,7 +257,6 @@ class SubaruSafetyFlags(IntFlag):
   PREGLOBAL_ENGINE_H6 = 256
   TURBO_GAS = 512
   PREGLOBAL_LKAS_BUTTON = 1024
-  DUAL_PANDA = 2048
   STEERING_PANDA = 4096
 
 
@@ -277,7 +276,6 @@ class SubaruFlags(IntFlag):
   # The FA24F 2.4L turbo engine on Outback/Legacy XT, from engine firmware bytes 2c a0 / 2c a2
   ENGINE_TURBO = 2048
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
-  DUAL_PANDA = 8192  # inline bridge panda on powertrain bus (0x22F on alt bus)
   # A second panda across the steering bus of a swapped harness, which the comma reaches on its tap: it sends on
   # openpilot's steering and dash frames and copies the camera's dash messages back (its status is STEERING_PANDA_FROM_CAM)
   STEERING_PANDA = 16384
@@ -330,7 +328,6 @@ class SubaruBusConfig:
 def subaru_bus_config(flags: int) -> SubaruBusConfig:
   gen2 = bool(flags & SubaruFlags.GLOBAL_GEN2)
   swapped = bool(flags & SubaruFlags.SWAPPED_HARNESS)
-  dual_panda = bool(flags & SubaruFlags.DUAL_PANDA)
   hybrid = bool(flags & SubaruFlags.HYBRID)
   preglobal = bool(flags & SubaruFlags.PREGLOBAL)
 
@@ -340,7 +337,7 @@ def subaru_bus_config(flags: int) -> SubaruBusConfig:
   steering_panda = swapped and bool(flags & SubaruFlags.STEERING_PANDA)
   # past a steering panda the tap carries openpilot's own dash messages, and the camera's are the panda's copies
   dash = "ES_Cam_" if steering_panda else "ES_"
-  op_long_capable = (not gen2) or swapped or dual_panda
+  op_long_capable = (not gen2) or swapped
   return SubaruBusConfig(
     pt_bus=Bus.alt if pt_on_alt else Bus.pt,
     pt_can=CanBus.alt if pt_on_alt else CanBus.main,
@@ -356,7 +353,7 @@ def subaru_bus_config(flags: int) -> SubaruBusConfig:
     op_steering=not swapped or steering_panda,
     op_long_capable=op_long_capable,
     camera_echo=op_long_capable and not (preglobal or hybrid),
-    disable_eyesight=gen2 and not swapped and not dual_panda,
+    disable_eyesight=gen2 and not swapped,
   )
 
 
