@@ -412,6 +412,7 @@ class TestSubaruStopAndGoUnderLong(unittest.TestCase):
     ci = interfaces[car](CP, CP_SP)
     CC = structs.CarControl(enabled=True, longActive=True).as_reader()
     speeds = []
+    counters = []
     for frame in range(300):
       ci.update([(0, [])])
       ci.CS.out.standstill = frame >= 100
@@ -420,9 +421,11 @@ class TestSubaruStopAndGoUnderLong(unittest.TestCase):
       pedal = [dat for addr, dat, bus in sends if (addr, bus) == (0x139, 2)]
       assert len(pedal) == (frame % 2 == 0)
       speeds += [(int.from_bytes(dat, "little") >> 16) & 0xFFF for dat in pedal]
+      counters += [dat[1] & 0xF for dat in pedal]
     assert set(speeds[:50]) == {0} and set(speeds[50:]) == {0, 53}  # 3 km/h
     # 2 s stopped: a pulse of two or three copies every 0.55 s
     assert 6 <= sum(1 for speed in speeds[50:] if speed) <= 12
+    assert {(b - a) % 16 for a, b in zip(counters, counters[1:], strict=False)} == {1}
 
 
 class TestSubaruCameraCopies(unittest.TestCase):

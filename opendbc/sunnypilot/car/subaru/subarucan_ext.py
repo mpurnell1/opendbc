@@ -46,7 +46,7 @@ def create_throttle(packer, CP, throttle_msg, send_resume):
   return addr, dat, bus
 
 
-def create_brake_pedal(packer, CP, brake_pedal_msg, send_resume):
+def create_brake_pedal(packer, CP, brake_pedal_msg, send_resume, counter=None):
   if CP.flags & SubaruFlags.PREGLOBAL:
     values = {s: brake_pedal_msg[s] for s in [
       "Speed",
@@ -64,7 +64,7 @@ def create_brake_pedal(packer, CP, brake_pedal_msg, send_resume):
       "Brake_Pedal",
       "Signal4",
     ]}
-    values["COUNTER"] = create_counter(brake_pedal_msg)
+    values["COUNTER"] = create_counter(brake_pedal_msg) if counter is None else counter % 0x10
 
   if send_resume:
     values["Speed"] = 1 if CP.flags & SubaruFlags.PREGLOBAL else 3
