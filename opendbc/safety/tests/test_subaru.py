@@ -940,6 +940,15 @@ class TestSubaruGen2SteeringPandaTorqueSafety(TestSubaruSteeringPandaLinkBase, T
     self.safety.set_controls_allowed(True)
     self.assertFalse(self._tx(self._to_car("ES_LKAS_ANGLE", {"LKAS_Output": 0, "LKAS_Request": 0, "SET_3": 3})))
 
+  def test_collision_warning_from_link(self):
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._send_brake_msg(0)))
+    # on the tap the real ID is openpilot's own copy, and the camera's warning comes over the link
+    for name, forwarded in (("ES_LKAS_State", False), ("ES_Cam_LKAS_State", True)):
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety(name, SUBARU_ALT_BUS, {"LKAS_Alert": 1})))
+      self.assertTrue(self._rx(self._cam_brake_msg(0, 100)))
+      self.assertEqual(forwarded, self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Brake) == SUBARU_MAIN_BUS)
+
 
 class TestSubaruGen2SteeringPandaAngleSafety(TestSubaruSteeringPandaLinkBase, TestSubaruGen2SwappedHarnessCameraBrakeSafety, TestSubaruAngleSafetyBase):
   SAFETY_PARAM = TestSubaruGen2SwappedHarnessCameraBrakeSafety.SAFETY_PARAM | SubaruSafetyFlags.STEERING_PANDA
