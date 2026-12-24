@@ -279,7 +279,7 @@ class SubaruFlags(IntFlag):
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
   DUAL_PANDA = 8192  # inline bridge panda on powertrain bus (0x22F on alt bus)
   # A second panda across the steering bus of a swapped harness, which the comma reaches on its tap: it sends on
-  # openpilot's steering and dash frames and copies the camera's dash messages back (its status is 0x1000)
+  # openpilot's steering and dash frames and copies the camera's dash messages back (its status is STEERING_PANDA_FROM_CAM)
   STEERING_PANDA = 16384
 
   # Static flags
@@ -304,8 +304,8 @@ class CanBus:
   camera = 2
 
 
-STEERING_PANDA_TO_CAR = 0x2000
-STEERING_PANDA_FROM_CAM = 0x1000
+STEERING_PANDA_TO_CAR = 0x1FFF2000
+STEERING_PANDA_FROM_CAM = 0x1FFF1000
 
 
 @dataclass(frozen=True)
