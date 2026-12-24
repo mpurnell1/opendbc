@@ -38,7 +38,6 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     self.high_angle_cut = False
     self.relay_msgs = {}
     self.steering_panda_blocking = False
-    self.steering_panda_fw_build = 0
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -164,7 +163,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
         # until it blocks, the camera's steering frames are still the car's
         self.steering_panda_blocking = cp_steer.vl["Steering_Panda_Status"]["Blocking"] == 1
         ret.steerFaultTemporary |= not self.steering_panda_blocking
-        self.steering_panda_fw_build = int(cp_steer.vl["Steering_Panda_Status"]["Fw_Build"])
+        ret_sp.steeringPandaFwBuild = int(cp_steer.vl["Steering_Panda_Status"]["Fw_Build"])
       ret.cruiseState.nonAdaptive = cp_dash.vl[bus_cfg.dashstatus_msg]["Conventional_Cruise"] == 1
       # Cruise_State is a bitfield (bit0 HOLD, bit1 READY, bit3 OFF), so == 3 was testing
       # READY+HOLD and missing bare HOLD. It reports stock ACC holding itself, which never
