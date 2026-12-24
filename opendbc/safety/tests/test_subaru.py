@@ -913,6 +913,10 @@ class TestSubaruSteeringBlockSafety(common.SafetyTest):
   FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: CAMERA_STEERING_ADDRS, SUBARU_MAIN_BUS: STEERING_PANDA_ADDRS}
 
 
+class TestSubaruSteeringBlockOtherFlagsSafety(TestSubaruSteeringBlockSafety):
+  SAFETY_PARAM = SubaruSafetyFlags.STEERING_BLOCK | SubaruSafetyFlags.GEN2
+
+
 class TestSubaruGen2SteeringPandaTorqueSafety(TestSubaruSteeringPandaBase, TestSubaruGen2SwappedHarnessLongitudinalSafety, TestSubaruGen2TorqueSafetyBase):
   SAFETY_PARAM = TestSubaruGen2SwappedHarnessLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.STEERING_PANDA
   TX_MSGS = TestSubaruGen2SwappedHarnessLongitudinalSafety.TX_MSGS + steering_panda_tx_msgs()
