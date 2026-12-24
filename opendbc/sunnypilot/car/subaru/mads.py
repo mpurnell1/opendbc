@@ -19,7 +19,7 @@ class MadsCarState(MadsCarStateBase):
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
     super().__init__(CP, CP_SP)
     self._preglobal_lkas_latched: int | None = None
-    self._mads_dash_bus = subaru_bus_config(CP.flags).dash_bus
+    self._mads_bus_cfg = subaru_bus_config(CP.flags)
 
   @staticmethod
   def create_lkas_button_events(cur_btn: int, prev_btn: int,
@@ -41,7 +41,7 @@ class MadsCarState(MadsCarStateBase):
     return events
 
   def update_mads(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
-    cp_cam = can_parsers[self._mads_dash_bus]
+    cp_cam = can_parsers[self._mads_bus_cfg.dash_bus]
 
     self.prev_lkas_button = self.lkas_button
     if self.CP.flags & SubaruFlags.PREGLOBAL:
@@ -53,5 +53,5 @@ class MadsCarState(MadsCarStateBase):
         self._preglobal_lkas_latched = cur
       self.lkas_button = cur
     else:
-      self.lkas_button = int(cp_cam.vl["ES_LKAS_State"]["LKAS_Dash_State"])
+      self.lkas_button = int(cp_cam.vl[self._mads_bus_cfg.lkas_state_msg]["LKAS_Dash_State"])
       ret.buttonEvents = self.create_lkas_button_events(self.lkas_button, self.prev_lkas_button, {1: ButtonType.lkas})
