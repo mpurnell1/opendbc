@@ -55,6 +55,14 @@
 #define SUBARU_ALT_BUS  1U
 #define SUBARU_CAM_BUS  2U
 
+// a second panda across the steering bus of a swapped harness steers for openpilot: on the tap, frames for the car go
+// to it under SUBARU_LINK_TO_CAR | their address, sent on as they are, and it sends the camera's under
+// SUBARU_LINK_FROM_CAM | theirs with the checksum of the new address
+#define SUBARU_LINK_TO_CAR        0x2000U
+#define SUBARU_LINK_FROM_CAM      0x1000U
+#define SUBARU_LINK_ADDR_MASK     0x7FFU
+#define MSG_SUBARU_LINK_HEARTBEAT SUBARU_LINK_TO_CAR
+
 #define SUBARU_BASE_TX_MSGS(alt_bus, lkas_msg) \
   {(lkas_msg),                   SUBARU_MAIN_BUS, 8, .check_relay = true},  \
   {MSG_SUBARU_ES_DashStatus,     SUBARU_MAIN_BUS, 8, .check_relay = true},  \
@@ -87,16 +95,16 @@
 
 // steer_bus carries the steering messages and lkas_state_bus the camera's ES_LKAS_State: main and camera, or both
 // the tapped bus when the harness's CAN pairs are swapped
-#define SUBARU_RX_CHECKS(steer_bus, lkas_state_bus, alt_bus, cruise_msg, cruise_bus)                                                \
+#define SUBARU_RX_CHECKS(steer_bus, lkas_state_msg, lkas_state_bus, alt_bus, cruise_msg, cruise_bus)                              \
   {.msg = {{MSG_SUBARU_Throttle,        SUBARU_MAIN_BUS,  8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
   {.msg = {{MSG_SUBARU_Steering_Torque, (steer_bus),      8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{MSG_SUBARU_Wheel_Speeds,    (alt_bus),        8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{MSG_SUBARU_Brake_Status,    (alt_bus),        8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{(cruise_msg),               (cruise_bus),     8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
-  {.msg = {{MSG_SUBARU_ES_LKAS_State,   (lkas_state_bus), 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+  {.msg = {{(lkas_state_msg),           (lkas_state_bus), 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 #define SUBARU_COMMON_RX_CHECKS(alt_bus, cruise_msg, cruise_bus) \
-  SUBARU_RX_CHECKS(SUBARU_MAIN_BUS, SUBARU_CAM_BUS, alt_bus, cruise_msg, cruise_bus)
+  SUBARU_RX_CHECKS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_State, SUBARU_CAM_BUS, alt_bus, cruise_msg, cruise_bus)
 
 #define SUBARU_LONG_RX_CHECKS(alt_bus) \
   SUBARU_COMMON_RX_CHECKS(alt_bus, MSG_SUBARU_CruiseControl, alt_bus) \
@@ -183,7 +191,9 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
     update_sample(&safety.torque_driver, torque_driver_new);
   }
 
-  if (msg_matches(msg, MSG_SUBARU_ES_LKAS_State, lkas_state_bus)) {
+  // with a steering panda the tap carries openpilot's own ES_LKAS_State, and the camera's comes over the link
+  const unsigned int lkas_state_msg = safety_setup.subaru_steering_panda ? (SUBARU_LINK_FROM_CAM | MSG_SUBARU_ES_LKAS_State) : MSG_SUBARU_ES_LKAS_State;
+  if (msg_matches(msg, lkas_state_msg, lkas_state_bus)) {
     int lkas_hud = (msg->data[2] & 0x0CU) >> 2U;
     safety.mads_button_press = (lkas_hud >= 1) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
 
@@ -325,8 +335,12 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
   bool tx = true;
   bool violation = false;
 
+  // a steering frame for the steering panda is held to what it would be held to on the bus
+  const bool link = safety_setup.subaru_steering_panda && ((msg->addr & ~SUBARU_LINK_ADDR_MASK) == SUBARU_LINK_TO_CAR);
+  const unsigned int steer_addr = link ? (msg->addr & SUBARU_LINK_ADDR_MASK) : msg->addr;
+
   // angle steer cmd checks
-  if (msg->addr == MSG_SUBARU_ES_LKAS_ANGLE) {
+  if (steer_addr == MSG_SUBARU_ES_LKAS_ANGLE) {
     const AngleSteeringLimits SUBARU_ANGLE_STEERING_LIMITS = {
       .max_angle = 190 * 100,
       .angle_deg_to_can = 100.,
@@ -346,16 +360,18 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
     bool lkas_request = GET_BIT(msg, 12U);
 
     violation |= steer_angle_cmd_checks_vm(desired_angle, lkas_request, SUBARU_ANGLE_STEERING_LIMITS, SUBARU_STEERING_PARAMS);
+    violation |= link && !safety_setup.subaru_lkas_angle;
   }
 
   // torque steer cmd checks
-  if (msg->addr == MSG_SUBARU_ES_LKAS) {
+  if (steer_addr == MSG_SUBARU_ES_LKAS) {
     int desired_torque = -1 * to_signed((GET_BYTES_LE(msg, 0, 4) >> 16) & 0x1FFFU, 13);
 
     bool steer_req = GET_BIT(msg, 29U);
 
     const TorqueSteeringLimits limits = safety_setup.subaru_gen2 ? SUBARU_GEN2_STEERING_LIMITS : SUBARU_STEERING_LIMITS;
     violation = steer_torque_cmd_checks(desired_torque, steer_req, limits);
+    violation |= link && safety_setup.subaru_lkas_angle;
   }
 
   // check es_brake brake_pressure limits
@@ -528,6 +544,46 @@ static safety_config subaru_init(uint16_t param) {
     SUBARU_CAMERA_ECHO_TX_MSGS
   };
 
+  // the steering panda's frames, with either steering message: the hook refuses the one that is not the car's
+#define SUBARU_STEERING_PANDA_TX_MSGS \
+  {MSG_SUBARU_LINK_HEARTBEAT,                           SUBARU_ALT_BUS, 8, .check_relay = false}, \
+  {SUBARU_LINK_TO_CAR | MSG_SUBARU_ES_LKAS,             SUBARU_ALT_BUS, 8, .check_relay = false}, \
+  {SUBARU_LINK_TO_CAR | MSG_SUBARU_ES_LKAS_ANGLE,       SUBARU_ALT_BUS, 8, .check_relay = false}, \
+  {SUBARU_LINK_TO_CAR | MSG_SUBARU_ES_DashStatus,       SUBARU_ALT_BUS, 8, .check_relay = false}, \
+  {SUBARU_LINK_TO_CAR | MSG_SUBARU_ES_LKAS_State,       SUBARU_ALT_BUS, 8, .check_relay = false}, \
+  {SUBARU_LINK_TO_CAR | MSG_SUBARU_ES_Infotainment,     SUBARU_ALT_BUS, 8, .check_relay = false}, \
+
+  static const CanMsg SUBARU_STEERING_PANDA_STOCK_LONG_TX_MSGS[] = {
+    SUBARU_COMMON_TX_MSGS(SUBARU_MAIN_BUS)
+    SUBARU_STEERING_PANDA_TX_MSGS
+  };
+
+  static const CanMsg SUBARU_STEERING_PANDA_LONG_TX_MSGS[] = {
+    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
+    SUBARU_STEERING_PANDA_TX_MSGS
+  };
+
+  static const CanMsg SUBARU_STEERING_PANDA_LONG_ECHO_TX_MSGS[] = {
+    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
+    SUBARU_CAMERA_ECHO_TX_MSGS
+    SUBARU_STEERING_PANDA_TX_MSGS
+  };
+
+  static const CanMsg SUBARU_STEERING_PANDA_CAMERA_BRAKE_TX_MSGS[] = {
+    {MSG_SUBARU_ES_Distance,       SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    {MSG_SUBARU_ES_Distance_2,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    {MSG_SUBARU_ES_Status,         SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    SUBARU_STEERING_PANDA_TX_MSGS
+  };
+
+  static const CanMsg SUBARU_STEERING_PANDA_CAMERA_BRAKE_ECHO_TX_MSGS[] = {
+    {MSG_SUBARU_ES_Distance,       SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    {MSG_SUBARU_ES_Distance_2,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    {MSG_SUBARU_ES_Status,         SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    SUBARU_CAMERA_ECHO_TX_MSGS
+    SUBARU_STEERING_PANDA_TX_MSGS
+  };
+
 #define SUBARU_DUAL_PANDA_ALT_LONG_TX_MSGS \
   {MSG_SUBARU_ES_Brake,             SUBARU_ALT_BUS, 8, .check_relay = false}, \
   {MSG_SUBARU_ES_Distance,          SUBARU_ALT_BUS, 8, .check_relay = false}, \
@@ -573,6 +629,8 @@ static safety_config subaru_init(uint16_t param) {
   safety_setup.subaru_swapped_harness = GET_FLAG(param, SUBARU_PARAM_SWAPPED_HARNESS);
   safety_setup.subaru_camera_brake = GET_FLAG(param, SUBARU_PARAM_CAMERA_BRAKE);
   safety_setup.subaru_dual_panda = GET_FLAG(param, SUBARU_PARAM_DUAL_PANDA);
+  const uint16_t SUBARU_PARAM_STEERING_PANDA = 4096;
+  safety_setup.subaru_steering_panda = safety_setup.subaru_swapped_harness && GET_FLAG(param, SUBARU_PARAM_STEERING_PANDA);
   safety_setup.subaru_lkas_angle = false;
 #ifdef ALLOW_DEBUG
   const uint16_t SUBARU_PARAM_LKAS_ANGLE = 8;
@@ -597,32 +655,64 @@ static safety_config subaru_init(uint16_t param) {
 
   safety_config ret;
   if (safety_setup.subaru_swapped_harness) {
+    const bool steering_panda = safety_setup.subaru_steering_panda;
     if (safety_setup.subaru_lkas_angle) {
       static const RxCheck subaru_swapped_harness_angle_rx_checks[] = {
-        SUBARU_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_ES_Status, SUBARU_CAM_BUS)
+        SUBARU_RX_CHECKS(SUBARU_ALT_BUS, MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_ES_Status, SUBARU_CAM_BUS)
         {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_ALT_BUS,  8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
         {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
       };
-      SET_RX_CHECKS(subaru_swapped_harness_angle_rx_checks, ret);
-    } else {
-      static const RxCheck subaru_swapped_harness_rx_checks[] = {
-        SUBARU_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)
+      static const RxCheck subaru_steering_panda_angle_rx_checks[] = {
+        SUBARU_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_LINK_FROM_CAM | MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_ES_Status, SUBARU_CAM_BUS)
+        {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_ALT_BUS,  8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
         {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
       };
-      SET_RX_CHECKS(subaru_swapped_harness_rx_checks, ret);
+      if (steering_panda) {
+        SET_RX_CHECKS(subaru_steering_panda_angle_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(subaru_swapped_harness_angle_rx_checks, ret);
+      }
+    } else {
+      static const RxCheck subaru_swapped_harness_rx_checks[] = {
+        SUBARU_RX_CHECKS(SUBARU_ALT_BUS, MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)
+        {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+      };
+      static const RxCheck subaru_steering_panda_rx_checks[] = {
+        SUBARU_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_LINK_FROM_CAM | MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)
+        {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+      };
+      if (steering_panda) {
+        SET_RX_CHECKS(subaru_steering_panda_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(subaru_swapped_harness_rx_checks, ret);
+      }
     }
     if (safety_setup.subaru_longitudinal) {
       if (safety_setup.subaru_camera_brake) {
         if (safety_setup.subaru_camera_echo) {
-          SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_ECHO_TX_MSGS, ret);
+          if (steering_panda) {
+            SET_TX_MSGS(SUBARU_STEERING_PANDA_CAMERA_BRAKE_ECHO_TX_MSGS, ret);
+          } else {
+            SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_ECHO_TX_MSGS, ret);
+          }
+        } else if (steering_panda) {
+          SET_TX_MSGS(SUBARU_STEERING_PANDA_CAMERA_BRAKE_TX_MSGS, ret);
         } else {
           SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS, ret);
         }
       } else if (safety_setup.subaru_camera_echo) {
-        SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_LONG_ECHO_TX_MSGS, ret);
+        if (steering_panda) {
+          SET_TX_MSGS(SUBARU_STEERING_PANDA_LONG_ECHO_TX_MSGS, ret);
+        } else {
+          SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_LONG_ECHO_TX_MSGS, ret);
+        }
+      } else if (steering_panda) {
+        SET_TX_MSGS(SUBARU_STEERING_PANDA_LONG_TX_MSGS, ret);
       } else {
         SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS, ret);
       }
+    } else if (steering_panda) {
+      SET_TX_MSGS(SUBARU_STEERING_PANDA_STOCK_LONG_TX_MSGS, ret);
     } else {
       SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_TX_MSGS, ret);
     }
