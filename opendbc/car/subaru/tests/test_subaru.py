@@ -970,22 +970,31 @@ class TestSubaruPreglobalCameraAccBrake(unittest.TestCase):
         want = cam_signal2 & 1 if enabled else cam_signal2
         assert (dat[2] >> 1) & 0x7 == want, (enabled, long_active, cam_signal2)
 
-  def test_pcb_warning_throttle(self):
+  def test_pcb_warning_relayed(self):
     ci, packer, parser = self._interface()
     self._drive(ci, packer, parser, 0, 0)
-    _, throttle = self._drive(ci, packer, parser, 0, 0, accel=0.5, steps=100)
-    frames = [CanData(*packer.make_can_msg("ES_Brake", 2, {"Brake_Pressure": 0, "Cruise_Brake_Active": 1, "PCB_Warning": 1})),
+    frames = [CanData(*packer.make_can_msg("ES_Brake", 2, {"Brake_Pressure": 0, "Cruise_Brake_Active": 1, "PCB_Warning": 1, "PCB_Warning_2": 1})),
               CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_On": 1, "Cruise_Activated": 1}))]
     ci.update([(0, frames)])
     assert ci.CS.out.stockFcw
     ci.CS.out.vEgo, ci.CS.out.standstill = 15.0, False
-    CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=0.5)).as_reader()
-    sent = []
-    for _ in range(10):
-      _, sends = ci.apply(CC, 0)
-      sent += [CanData(addr, dat, 0) for addr, dat, bus in sends if addr in (0x160, 0x161) and bus == 0]
-    parser.update([(0, sent)])
-    assert int(parser.vl["ES_Distance"]["Cruise_Throttle"]) == throttle > CarControllerParams.THROTTLE_INACTIVE
+
+    def sent(accel):
+      CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=accel)).as_reader()
+      msgs = []
+      for _ in range(200):
+        _, sends = ci.apply(CC, 0)
+        msgs += [CanData(addr, dat, 0) for addr, dat, bus in sends if addr in (0x160, 0x161) and bus == 0]
+      parser.update([(0, msgs)])
+      return parser.vl["ES_Brake"], int(parser.vl["ES_Distance"]["Cruise_Throttle"])
+
+    # the camera has the bus through its warning while openpilot asks no brake, so no drive against it
+    _, throttle = sent(0.5)
+    assert ci.CC.stock_aeb and throttle == CarControllerParams.THROTTLE_MIN
+    # openpilot can still brake through it, and then its own frame carries the warning, never the braking stage
+    brake, _ = sent(-2.0)
+    assert not ci.CC.stock_aeb and brake["Brake_Pressure"] > 100
+    assert (brake["PCB_Warning"], brake["PCB_Warning_2"], brake["PCB_Braking"]) == (1, 1, 0)
 
 
 class TestSubaruOutbackEngines(unittest.TestCase):

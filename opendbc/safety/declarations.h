@@ -354,6 +354,8 @@ typedef struct {
   bool subaru_stock_aeb;
   bool subaru_collision_warning;
   int subaru_brake;
+  uint32_t subaru_pcb_warning;
+  uint32_t subaru_pcb_warning_prev;
 } SafetyState;
 
 typedef struct {
