@@ -1,5 +1,5 @@
 from opendbc.car import structs
-from opendbc.car.subaru.values import CanBus
+from opendbc.car.subaru.values import STEERING_PANDA_TO_CAR, CanBus
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
@@ -248,6 +248,24 @@ def create_es_dashstatus(packer, frame, dashstatus_msg, enabled, long_enabled, l
     values["LKAS_State_Msg"] = 0
 
   return packer.make_can_msg("ES_DashStatus", CanBus.main, values)
+
+
+def to_steering_panda(msg):
+  # sent on as it is, so the checksum stays that of the car's address
+  addr, dat, _ = msg
+  return STEERING_PANDA_TO_CAR | addr, dat, CanBus.alt
+
+
+def create_steering_panda_heartbeat(packer, frame, enabled, lat_active, safety_param, alternative_experience):
+  values = {
+    "COUNTER": frame % 0x10,
+    "Engaged": int(enabled),
+    "Engaged_Lateral": int(lat_active),
+    "Version": 1,
+    "Safety_Param": safety_param,
+    "Alternative_Experience": alternative_experience,
+  }
+  return packer.make_can_msg("Steering_Panda_Heartbeat", CanBus.alt, values)
 
 
 def create_bridge_heartbeat(packer, frame, engage_relay, camera_brake, disable_stock_aeb,
