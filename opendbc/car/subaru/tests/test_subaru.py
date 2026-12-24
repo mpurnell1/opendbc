@@ -13,7 +13,8 @@ from opendbc.car import structs
 from opendbc.car.subaru import values
 from opendbc.car.subaru.values import DBC, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CarControllerParams, STEERING_PANDA_COPY, SubaruFlags, \
                                       SubaruSafetyFlags, long_tune
-from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP
+from opendbc.sunnypilot.car import interfaces as sunnypilot_interfaces
+from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP, SubaruSafetyFlagsSP
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 import numpy as np
 from opendbc.car.lateral import MAX_LATERAL_ACCEL
@@ -397,7 +398,36 @@ class TestSubaruStopAndGoUnderLong(unittest.TestCase):
   def test_pedal_spoofs_only_under_stock_long(self):
     assert (0x40, 2) in self._sends(alpha_long=False)
     es = {0x122, 0x321, 0x322, 0x222, 0x220, 0x221}
-    assert self._sends(alpha_long=True) == {(addr, 0) for addr in es}
+    camera_copies = {(0x40, 2), (0x13c, 2)}
+    assert self._sends(alpha_long=True) == {(addr, 0) for addr in es} | camera_copies
+
+  def test_manual_parking_brake_keep_alive(self):
+    # under openpilot longitudinal the camera's Brake_Pedal copy carries a speed while the car is stopped, 50 ms in every 550
+    car = "SUBARU_IMPREZA_2020"
+    fingerprints = dict.fromkeys(range(7), {})
+    params = {"SubaruStopAndGo": "1", "SubaruStopAndGoManualParkingBrake": "1"}
+    CP = interfaces[car].get_params(car, fingerprints, [], alpha_long=True, is_release=False, docs=False)
+    CP_SP = interfaces[car].get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
+    sunnypilot_interfaces._initialize_stop_and_go(CP, CP_SP, params)
+    assert CP_SP.flags == SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE
+    assert CP_SP.safetyParam == SubaruSafetyFlagsSP.STOP_AND_GO
+    ci = interfaces[car](CP, CP_SP)
+    CC = structs.CarControl(enabled=True, longActive=True).as_reader()
+    speeds = []
+    counters = []
+    for frame in range(300):
+      ci.update([(0, [])])
+      ci.CS.out.standstill = frame >= 100
+      sends = ci.apply(CC, structs.CarControlSP(), 0)[1]
+      assert sum(1 for addr, _, bus in sends if (addr, bus) == (0x40, 2)) == 1
+      pedal = [dat for addr, dat, bus in sends if (addr, bus) == (0x139, 2)]
+      assert len(pedal) == (frame % 2 == 0)
+      speeds += [(int.from_bytes(dat, "little") >> 16) & 0xFFF for dat in pedal]
+      counters += [dat[1] & 0xF for dat in pedal]
+    assert set(speeds[:50]) == {0} and set(speeds[50:]) == {0, 53}  # 3 km/h
+    # 2 s stopped: a pulse of two or three copies every 0.55 s
+    assert 6 <= sum(1 for speed in speeds[50:] if speed) <= 12
+    assert {(b - a) % 16 for a, b in zip(counters, counters[1:], strict=False)} == {1}
 
 
 class TestSubaruCameraCopies(unittest.TestCase):
@@ -406,7 +436,6 @@ class TestSubaruCameraCopies(unittest.TestCase):
     fingerprints = dict.fromkeys(range(7), {})
     CP = CarInterface.get_params(car, fingerprints, [], alpha_long=True, is_release=False, docs=False)
     CP_SP = CarInterface.get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
-    CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
     return CarInterface(CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
   @staticmethod
@@ -506,7 +535,6 @@ class TestSubaruSwappedHarness(unittest.TestCase):
   def _interface(self, car, car_fw=()):
     CP = interfaces[car].get_params(car, self.FINGERPRINT, list(car_fw), alpha_long=True, is_release=False, docs=False)
     CP_SP = interfaces[car].get_params_sp(CP, car, self.FINGERPRINT, list(car_fw), alpha_long=True, is_release_sp=False, docs=False)
-    CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
     return interfaces[car](CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
   def test_gen2_long_no_steering(self):
@@ -559,7 +587,6 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     assert CP.flags & SubaruFlags.CAMERA_BRAKE
     assert CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.CAMERA_BRAKE
     CP_SP = interfaces[car].get_params_sp(CP, car, fingerprint, [], alpha_long=True, is_release_sp=False, docs=False)
-    CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
     ci, packer = interfaces[car](CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
     CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=1.0)).as_reader()
     sent = []
@@ -582,7 +609,6 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     car = "SUBARU_CROSSTREK_2025"
     CP = interfaces[car].get_params(car, fingerprint, [], alpha_long=True, is_release=False, docs=False)
     CP_SP = interfaces[car].get_params_sp(CP, car, fingerprint, [], alpha_long=True, is_release_sp=False, docs=False)
-    CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
     ci, packer = interfaces[car](CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
     CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=1.0)).as_reader()
     throttle = []
@@ -1009,22 +1035,31 @@ class TestSubaruPreglobalCameraAccBrake(unittest.TestCase):
         want = cam_signal2 & 1 if enabled else cam_signal2
         assert (dat[2] >> 1) & 0x7 == want, (enabled, long_active, cam_signal2)
 
-  def test_pcb_warning_throttle(self):
+  def test_pcb_warning_relayed(self):
     ci, packer, parser = self._interface()
     self._drive(ci, packer, parser, 0, 0)
-    _, throttle = self._drive(ci, packer, parser, 0, 0, accel=0.5, steps=100)
-    frames = [CanData(*packer.make_can_msg("ES_Brake", 2, {"Brake_Pressure": 0, "Cruise_Brake_Active": 1, "PCB_Warning": 1})),
+    frames = [CanData(*packer.make_can_msg("ES_Brake", 2, {"Brake_Pressure": 0, "Cruise_Brake_Active": 1, "PCB_Warning": 1, "PCB_Warning_2": 1})),
               CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_On": 1, "Cruise_Activated": 1}))]
     ci.update([(0, frames)])
     assert ci.CS.out.stockFcw
     ci.CS.out.vEgo, ci.CS.out.standstill = 15.0, False
-    CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=0.5)).as_reader()
-    sent = []
-    for _ in range(10):
-      _, sends = ci.apply(CC, structs.CarControlSP(), 0)
-      sent += [CanData(addr, dat, 0) for addr, dat, bus in sends if addr in (0x160, 0x161) and bus == 0]
-    parser.update([(0, sent)])
-    assert int(parser.vl["ES_Distance"]["Cruise_Throttle"]) == throttle > CarControllerParams.THROTTLE_INACTIVE
+
+    def sent(accel):
+      CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=accel)).as_reader()
+      msgs = []
+      for _ in range(200):
+        _, sends = ci.apply(CC, structs.CarControlSP(), 0)
+        msgs += [CanData(addr, dat, 0) for addr, dat, bus in sends if addr in (0x160, 0x161) and bus == 0]
+      parser.update([(0, msgs)])
+      return parser.vl["ES_Brake"], int(parser.vl["ES_Distance"]["Cruise_Throttle"])
+
+    # the camera has the bus through its warning while openpilot asks no brake, so no drive against it
+    _, throttle = sent(0.5)
+    assert ci.CC.stock_aeb and throttle == CarControllerParams.THROTTLE_MIN
+    # openpilot can still brake through it, and then its own frame carries the warning, never the braking stage
+    brake, _ = sent(-2.0)
+    assert not ci.CC.stock_aeb and brake["Brake_Pressure"] > 100
+    assert (brake["PCB_Warning"], brake["PCB_Warning_2"], brake["PCB_Braking"]) == (1, 1, 0)
 
 
 class TestSubaruOutbackEngines(unittest.TestCase):

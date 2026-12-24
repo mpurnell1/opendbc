@@ -69,6 +69,11 @@
 // the flat-six gets its own gas ceiling (SUBARU_PG_PARAM_ENGINE_H6): gen1's 2618 floor at 3 m/s (stock's
 // 2330 crawl pinned openpilot pull-aways around +0.8-1.0 m/s^2; 2618 stays well under +2.0 m/s^2 on the H6)
 // and stock EyeSight's maxima at 8 and 15.5 m/s. Non-H6 pre-global cars run the Forester's tune and keep gen1's ceiling.
+static uint32_t subaru_pg_pcb_warning(const CANPacket_t *msg) {
+  const uint32_t SUBARU_PG_PCB_WARNING_BITS = 0x08010000U;  // bits 16 and 27 of ES_Brake
+  return GET_BYTES_LE(msg, 0, 4) & SUBARU_PG_PCB_WARNING_BITS;
+}
+
 static LongitudinalLimits subaru_pg_long_limits(void) {
   const LongitudinalLimits gen1 = subaru_long_limits();
   int max_gas = gen1.max_gas;
@@ -132,17 +137,22 @@ static void subaru_preglobal_rx_hook(const CANPacket_t *msg) {
   // warning, and bit 22 (Cruise_Brake_Active) with the car's cruise off its pre-charge of 5 to 20 counts,
   // which leads the others by up to a second. Ordinary cruise braking sets none of the first three. The
   // camera takes the brake when it asks for at least what openpilot is, and keeps it while its event still
-  // asks for pressure or exceeds openpilot's brake. Unlike global, an empty camera frame hands the brake
-  // back immediately: bits 16/27 linger up to 0.8 s with 0 pressure after EyeSight releases, and pre-global's
-  // ES_Brake copies the camera's counter so the hand-back stays counter-continuous.
-  if (msg_matches(msg, MSG_SUBARU_PG_ES_Brake, SUBARU_PG_CAM_BUS) && ((safety_setup.alternative_experience & ALT_EXP_DISABLE_STOCK_AEB) == 0)) {
-    bool cam_precharge = GET_BIT(msg, 22U) && !safety.cruise_engaged_prev;
-    bool aeb_event = GET_BIT(msg, 19U) || GET_BIT(msg, 16U) || GET_BIT(msg, 27U) || cam_precharge;
-    int stock_brake = (int)GET_BYTES_LE(msg, 0, 2);
-    if (safety.subaru_stock_aeb) {
-      safety.subaru_stock_aeb = (aeb_event && (stock_brake > 0)) || (stock_brake > safety.subaru_brake);
-    } else {
-      safety.subaru_stock_aeb = aeb_event && (stock_brake > 0) && (stock_brake >= safety.subaru_brake);
+  // asks for pressure or exceeds openpilot's brake. The warning can come with no pressure and outlast the
+  // braking, and the car has to keep seeing it: when it stops acknowledging the warning in Brake_Type the
+  // camera faults within 0.6 s and stays faulted until the next ignition. So the camera also keeps the brake
+  // while neither asks for any, and openpilot relays the warning bits when it holds the brake itself.
+  if (msg_matches(msg, MSG_SUBARU_PG_ES_Brake, SUBARU_PG_CAM_BUS)) {
+    safety.subaru_pcb_warning_prev = safety.subaru_pcb_warning;
+    safety.subaru_pcb_warning = subaru_pg_pcb_warning(msg);
+    if ((safety_setup.alternative_experience & ALT_EXP_DISABLE_STOCK_AEB) == 0) {
+      bool cam_precharge = GET_BIT(msg, 22U) && !safety.cruise_engaged_prev;
+      bool aeb_event = GET_BIT(msg, 19U) || (safety.subaru_pcb_warning != 0U) || cam_precharge;
+      int stock_brake = (int)GET_BYTES_LE(msg, 0, 2);
+      if (safety.subaru_stock_aeb) {
+        safety.subaru_stock_aeb = (aeb_event && ((stock_brake > 0) || (safety.subaru_brake == 0))) || (stock_brake > safety.subaru_brake);
+      } else {
+        safety.subaru_stock_aeb = aeb_event && (stock_brake >= safety.subaru_brake);
+      }
     }
   }
 
@@ -193,8 +203,9 @@ static bool subaru_preglobal_tx_hook(const CANPacket_t *msg) {
     if (msg->addr == MSG_SUBARU_PG_ES_Brake) {
       int es_brake_pressure = (int)GET_BYTES_LE(msg, 0, 2);
       safety.subaru_brake = es_brake_pressure;
-      // only the camera claims pre-collision braking, and while it does its frame is on the bus instead
-      const bool aeb_claim = GET_BIT(msg, 16U) || GET_BIT(msg, 18U) || GET_BIT(msg, 19U) || GET_BIT(msg, 25U) || GET_BIT(msg, 27U);
+      // only the camera claims pre-collision braking; openpilot may relay the warning of its last two frames
+      const uint32_t false_warning = subaru_pg_pcb_warning(msg) & ~(safety.subaru_pcb_warning | safety.subaru_pcb_warning_prev);
+      const bool aeb_claim = (false_warning != 0U) || GET_BIT(msg, 18U) || GET_BIT(msg, 19U) || GET_BIT(msg, 25U);
       if (longitudinal_brake_checks(es_brake_pressure, limits) || aeb_claim || safety.subaru_stock_aeb) {
         tx = false;
       }
