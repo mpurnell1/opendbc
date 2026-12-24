@@ -109,7 +109,9 @@ class SnGCarController:
       can_sends.append(subarucan_ext.create_throttle(packer, self.CP, CS.throttle_msg, send_resume and not self.manual_parking_brake))
 
     if frame % 2 == 0:
-      can_sends.append(subarucan_ext.create_brake_pedal(packer, self.CP, CS.brake_pedal_msg, send_resume and self.manual_parking_brake))
+      # the car sends Brake_Pedal a little under 50 Hz: a counter taken from its last frame repeats or skips against ours
+      counter = frame // 2 if self.long else None
+      can_sends.append(subarucan_ext.create_brake_pedal(packer, self.CP, CS.brake_pedal_msg, send_resume and self.manual_parking_brake, counter))
 
     return can_sends
 
