@@ -302,6 +302,8 @@ class CanBus:
   camera = 2
 
 
+# The steering panda's link on the tap, the frame's own address in the low 11 bits. 29-bit IDs this high lose
+# arbitration to every frame of the car's
 STEERING_PANDA_TO_CAR = 0x1FFF2000
 STEERING_PANDA_FROM_CAM = 0x1FFF1000
 
@@ -335,8 +337,6 @@ def subaru_bus_config(flags: int) -> SubaruBusConfig:
   # swapped-harness swaps those CAN pairs so powertrain crosses the relay on main.
   pt_on_alt = gen2 and not swapped
   steering_panda = swapped and bool(flags & SubaruFlags.STEERING_PANDA)
-  # past a steering panda the tap carries openpilot's own dash messages, and the camera's are the panda's copies
-  dash = "ES_Cam_" if steering_panda else "ES_"
   op_long_capable = (not gen2) or swapped
   return SubaruBusConfig(
     pt_bus=Bus.alt if pt_on_alt else Bus.pt,
@@ -346,9 +346,10 @@ def subaru_bus_config(flags: int) -> SubaruBusConfig:
     steer_bus=Bus.alt if swapped else Bus.pt,
     steer_can=CanBus.alt if swapped else CanBus.main,
     dash_bus=Bus.alt if swapped else Bus.cam,
-    dashstatus_msg=dash + "DashStatus",
-    lkas_state_msg=dash + "LKAS_State",
-    infotainment_msg=dash + "Infotainment",
+    # past a steering panda the tap carries openpilot's own dash messages, and the camera's are the panda's copies
+    dashstatus_msg="ES_Cam_DashStatus" if steering_panda else "ES_DashStatus",
+    lkas_state_msg="ES_Cam_LKAS_State" if steering_panda else "ES_LKAS_State",
+    infotainment_msg="ES_Cam_Infotainment" if steering_panda else "ES_Infotainment",
     steering_panda=steering_panda,
     op_steering=not swapped or steering_panda,
     op_long_capable=op_long_capable,

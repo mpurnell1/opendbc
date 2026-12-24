@@ -320,7 +320,7 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
   bool violation = false;
 
   // a steering frame for the steering panda is held to what it would be held to on the bus
-  const bool link = safety_setup.subaru_steering_panda && ((msg->addr & ~SUBARU_LINK_ADDR_MASK) == SUBARU_LINK_TO_CAR);
+  const bool link = (msg->addr & ~SUBARU_LINK_ADDR_MASK) == SUBARU_LINK_TO_CAR;
   const unsigned int steer_addr = link ? (msg->addr & SUBARU_LINK_ADDR_MASK) : msg->addr;
 
   // angle steer cmd checks
@@ -414,7 +414,7 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
     violation = !(is_tester_present || is_button_rdbi);
   }
 
-  if (violation) {
+  if (violation || (link && !safety_setup.subaru_steering_panda)) {
     tx = false;
   }
 
@@ -499,35 +499,8 @@ static safety_config subaru_init(uint16_t param) {
     SUBARU_COMMON_TX_MSGS(SUBARU_ALT_BUS)
   };
 
-  // CAN pairs swapped in a gen2 car's harness: the powertrain bus crosses the relay, laid out as gen1's main bus, so
-  // openpilot can replace the camera's cruise messages; the steering bus is the tap, so it cannot steer
-  static const CanMsg SUBARU_SWAPPED_HARNESS_TX_MSGS[] = {
-    SUBARU_COMMON_TX_MSGS(SUBARU_MAIN_BUS)
-  };
-
-  static const CanMsg SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS[] = {
-    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
-  };
-
-  static const CanMsg SUBARU_SWAPPED_HARNESS_LONG_ECHO_TX_MSGS[] = {
-    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
-    SUBARU_CAMERA_ECHO_TX_MSGS
-  };
-
-  static const CanMsg SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS[] = {
-    {MSG_SUBARU_ES_Distance,       SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
-    {MSG_SUBARU_ES_Distance_2,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
-    {MSG_SUBARU_ES_Status,         SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
-  };
-
-  static const CanMsg SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_ECHO_TX_MSGS[] = {
-    {MSG_SUBARU_ES_Distance,       SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
-    {MSG_SUBARU_ES_Distance_2,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
-    {MSG_SUBARU_ES_Status,         SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
-    SUBARU_CAMERA_ECHO_TX_MSGS
-  };
-
-  // the steering panda's frames, with either steering message: the hook refuses the one that is not the car's
+  // a steering panda's frames, with either steering message: the hook refuses the one that is not the car's, and all
+  // of them without a steering panda
 #define SUBARU_STEERING_PANDA_TX_MSGS \
   {MSG_SUBARU_LINK_HEARTBEAT,                           SUBARU_ALT_BUS, 8, .check_relay = false}, \
   {SUBARU_LINK_TO_CAR | MSG_SUBARU_ES_LKAS,             SUBARU_ALT_BUS, 8, .check_relay = false}, \
@@ -536,30 +509,32 @@ static safety_config subaru_init(uint16_t param) {
   {SUBARU_LINK_TO_CAR | MSG_SUBARU_ES_LKAS_State,       SUBARU_ALT_BUS, 8, .check_relay = false}, \
   {SUBARU_LINK_TO_CAR | MSG_SUBARU_ES_Infotainment,     SUBARU_ALT_BUS, 8, .check_relay = false}, \
 
-  static const CanMsg SUBARU_STEERING_PANDA_STOCK_LONG_TX_MSGS[] = {
+  // CAN pairs swapped in a gen2 car's harness: the powertrain bus crosses the relay, laid out as gen1's main bus, so
+  // openpilot can replace the camera's cruise messages; the steering bus is the tap, so it steers only through a steering panda
+  static const CanMsg SUBARU_SWAPPED_HARNESS_TX_MSGS[] = {
     SUBARU_COMMON_TX_MSGS(SUBARU_MAIN_BUS)
     SUBARU_STEERING_PANDA_TX_MSGS
   };
 
-  static const CanMsg SUBARU_STEERING_PANDA_LONG_TX_MSGS[] = {
+  static const CanMsg SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS[] = {
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
     SUBARU_STEERING_PANDA_TX_MSGS
   };
 
-  static const CanMsg SUBARU_STEERING_PANDA_LONG_ECHO_TX_MSGS[] = {
+  static const CanMsg SUBARU_SWAPPED_HARNESS_LONG_ECHO_TX_MSGS[] = {
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
     SUBARU_CAMERA_ECHO_TX_MSGS
     SUBARU_STEERING_PANDA_TX_MSGS
   };
 
-  static const CanMsg SUBARU_STEERING_PANDA_CAMERA_BRAKE_TX_MSGS[] = {
+  static const CanMsg SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS[] = {
     {MSG_SUBARU_ES_Distance,       SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
     {MSG_SUBARU_ES_Distance_2,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
     {MSG_SUBARU_ES_Status,         SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
     SUBARU_STEERING_PANDA_TX_MSGS
   };
 
-  static const CanMsg SUBARU_STEERING_PANDA_CAMERA_BRAKE_ECHO_TX_MSGS[] = {
+  static const CanMsg SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_ECHO_TX_MSGS[] = {
     {MSG_SUBARU_ES_Distance,       SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
     {MSG_SUBARU_ES_Distance_2,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
     {MSG_SUBARU_ES_Status,         SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
@@ -635,29 +610,15 @@ static safety_config subaru_init(uint16_t param) {
     if (safety_setup.subaru_longitudinal) {
       if (safety_setup.subaru_camera_brake) {
         if (safety_setup.subaru_camera_echo) {
-          if (steering_panda) {
-            SET_TX_MSGS(SUBARU_STEERING_PANDA_CAMERA_BRAKE_ECHO_TX_MSGS, ret);
-          } else {
-            SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_ECHO_TX_MSGS, ret);
-          }
-        } else if (steering_panda) {
-          SET_TX_MSGS(SUBARU_STEERING_PANDA_CAMERA_BRAKE_TX_MSGS, ret);
+          SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_ECHO_TX_MSGS, ret);
         } else {
           SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_TX_MSGS, ret);
         }
       } else if (safety_setup.subaru_camera_echo) {
-        if (steering_panda) {
-          SET_TX_MSGS(SUBARU_STEERING_PANDA_LONG_ECHO_TX_MSGS, ret);
-        } else {
-          SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_LONG_ECHO_TX_MSGS, ret);
-        }
-      } else if (steering_panda) {
-        SET_TX_MSGS(SUBARU_STEERING_PANDA_LONG_TX_MSGS, ret);
+        SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_LONG_ECHO_TX_MSGS, ret);
       } else {
         SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_LONG_TX_MSGS, ret);
       }
-    } else if (steering_panda) {
-      SET_TX_MSGS(SUBARU_STEERING_PANDA_STOCK_LONG_TX_MSGS, ret);
     } else {
       SET_TX_MSGS(SUBARU_SWAPPED_HARNESS_TX_MSGS, ret);
     }
