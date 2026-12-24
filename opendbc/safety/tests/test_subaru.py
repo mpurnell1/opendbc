@@ -895,7 +895,7 @@ class TestSubaruGen2SwappedHarnessCameraBrakeNoEchoSafety(TestSubaruGen2SwappedH
   FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [SubaruMsg.ES_Distance, SubaruMsg.ES_Distance_2, SubaruMsg.ES_Status]}
 
 
-class SteeringPandaLink:
+class TestSubaruSteeringPandaLinkBase(TestSubaruSafetyBase):
   """A second panda across the steering bus steers: openpilot's steering frames go to it over the tap as link frames,
   and the camera's ES_LKAS_State comes back the same way."""
   ALT_MAIN_BUS = SUBARU_MAIN_BUS
@@ -927,7 +927,7 @@ class TestSubaruGen2SteeringPandaStockSafety(TestSubaruGen2TorqueStockLongitudin
   FWD_BLACKLISTED_ADDRS = {**fwd_blacklisted_addr(), SUBARU_MAIN_BUS: LINK_ADDRS}
 
 
-class TestSubaruGen2SteeringPandaTorqueSafety(SteeringPandaLink, TestSubaruGen2SwappedHarnessLongitudinalSafety, TestSubaruGen2TorqueSafetyBase):
+class TestSubaruGen2SteeringPandaTorqueSafety(TestSubaruSteeringPandaLinkBase, TestSubaruGen2SwappedHarnessLongitudinalSafety, TestSubaruGen2TorqueSafetyBase):
   SAFETY_PARAM = TestSubaruGen2SwappedHarnessLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.STEERING_PANDA
   TX_MSGS = TestSubaruGen2SwappedHarnessLongitudinalSafety.TX_MSGS + steering_panda_tx_msgs()
   FWD_BLACKLISTED_ADDRS = {**TestSubaruGen2SwappedHarnessLongitudinalSafety.FWD_BLACKLISTED_ADDRS,
@@ -941,7 +941,7 @@ class TestSubaruGen2SteeringPandaTorqueSafety(SteeringPandaLink, TestSubaruGen2S
     self.assertFalse(self._tx(self._to_car("ES_LKAS_ANGLE", {"LKAS_Output": 0, "LKAS_Request": 0, "SET_3": 3})))
 
 
-class TestSubaruGen2SteeringPandaAngleSafety(SteeringPandaLink, TestSubaruGen2SwappedHarnessCameraBrakeSafety, TestSubaruAngleSafetyBase):
+class TestSubaruGen2SteeringPandaAngleSafety(TestSubaruSteeringPandaLinkBase, TestSubaruGen2SwappedHarnessCameraBrakeSafety, TestSubaruAngleSafetyBase):
   SAFETY_PARAM = TestSubaruGen2SwappedHarnessCameraBrakeSafety.SAFETY_PARAM | SubaruSafetyFlags.STEERING_PANDA
   TX_MSGS = TestSubaruGen2SwappedHarnessCameraBrakeSafety.TX_MSGS + steering_panda_tx_msgs()
   FWD_BLACKLISTED_ADDRS = {**TestSubaruGen2SwappedHarnessCameraBrakeSafety.FWD_BLACKLISTED_ADDRS,
