@@ -104,7 +104,7 @@
   SUBARU_LKAS_ANGLE_RX_CHECKS(alt_bus, cruise_bus) \
   {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
-// Camera echo (safety_setup.subaru_camera_echo): the camera faults about half a second after the
+// Camera echo: the camera faults about half a second after the
 // car's brake echo or cruise throttle stops matching its own ACC command, and takes PCB and LDW with
 // it. Under openpilot longitudinal its Brake_Status and Throttle are openpilot's copies carrying the
 // response its command expects; the driver's pedals in them stay true to the car, except the stock
@@ -422,15 +422,10 @@ static safety_config subaru_init(uint16_t param) {
   static const CanMsg SUBARU_LONG_TX_MSGS[] = {
     SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS)
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
-  };
-
-  static const CanMsg SUBARU_LONG_ECHO_TX_MSGS[] = {
-    SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS)
-    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
     SUBARU_CAMERA_ECHO_TX_MSGS
   };
 
-  static const CanMsg SUBARU_LONG_ECHO_STOP_AND_GO_TX_MSGS[] = {
+  static const CanMsg SUBARU_LONG_WITH_STOP_AND_GO_TX_MSGS[] = {
     SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS)
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
     SUBARU_CAMERA_ECHO_TX_MSGS
@@ -462,11 +457,6 @@ static safety_config subaru_init(uint16_t param) {
   static const CanMsg SUBARU_LKAS_ANGLE_LONG_TX_MSGS[] = {
     SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_ANGLE)
     SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
-  };
-
-  static const CanMsg SUBARU_LKAS_ANGLE_LONG_ECHO_TX_MSGS[] = {
-    SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_ANGLE)
-    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
     SUBARU_CAMERA_ECHO_TX_MSGS
   };
 
@@ -485,8 +475,6 @@ static safety_config subaru_init(uint16_t param) {
 #endif
 
   subaru_common_init();
-  const uint16_t SUBARU_PARAM_SP_CAMERA_ECHO = 2;
-  safety_setup.subaru_camera_echo = GET_FLAG(safety_setup.current_safety_param_sp, SUBARU_PARAM_SP_CAMERA_ECHO);
 
   safety_setup.subaru_longitudinal = false;
   safety_setup.subaru_ascent = false;
@@ -507,8 +495,7 @@ static safety_config subaru_init(uint16_t param) {
     static const RxCheck subaru_lkas_angle_long_rx_checks[] = {
       SUBARU_LKAS_ANGLE_LONG_RX_CHECKS(SUBARU_MAIN_BUS, SUBARU_CAM_BUS)
     };
-    ret = safety_setup.subaru_camera_echo ? BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_ECHO_TX_MSGS) : \
-                                            BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_TX_MSGS);
+    ret = BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_TX_MSGS);
   } else if (safety_setup.subaru_lkas_angle) {
     static const RxCheck subaru_lkas_angle_rx_checks[] = {
       SUBARU_LKAS_ANGLE_RX_CHECKS(SUBARU_MAIN_BUS, SUBARU_CAM_BUS)
@@ -524,12 +511,8 @@ static safety_config subaru_init(uint16_t param) {
     static const RxCheck subaru_long_rx_checks[] = {
       SUBARU_LONG_RX_CHECKS(SUBARU_MAIN_BUS)
     };
-    if (safety_setup.subaru_camera_echo && safety_setup.subaru_stop_and_go) {
-      ret = BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_ECHO_STOP_AND_GO_TX_MSGS);
-    } else {
-      ret = safety_setup.subaru_camera_echo ? BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_ECHO_TX_MSGS) : \
-                                              BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_TX_MSGS);
-    }
+    ret = safety_setup.subaru_stop_and_go ? BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_WITH_STOP_AND_GO_TX_MSGS) : \
+                                            BUILD_SAFETY_CFG(subaru_long_rx_checks, SUBARU_LONG_TX_MSGS);
   } else {
     static const RxCheck subaru_rx_checks[] = {
       SUBARU_COMMON_RX_CHECKS(SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)

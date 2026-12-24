@@ -397,7 +397,8 @@ class TestSubaruStopAndGoUnderLong(unittest.TestCase):
   def test_pedal_spoofs_only_under_stock_long(self):
     assert (0x40, 2) in self._sends(alpha_long=False)
     es = {0x122, 0x321, 0x322, 0x222, 0x220, 0x221}
-    assert self._sends(alpha_long=True) == {(addr, 0) for addr in es}
+    camera_copies = {(0x40, 2), (0x13c, 2)}
+    assert self._sends(alpha_long=True) == {(addr, 0) for addr in es} | camera_copies
 
   def test_manual_parking_brake_keep_alive(self):
     # under openpilot longitudinal the camera's Brake_Pedal copy carries a speed while the car is stopped, 50 ms in every 550
@@ -407,8 +408,8 @@ class TestSubaruStopAndGoUnderLong(unittest.TestCase):
     CP = interfaces[car].get_params(car, fingerprints, [], alpha_long=True, is_release=False, docs=False)
     CP_SP = interfaces[car].get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
     sunnypilot_interfaces._initialize_stop_and_go(CP, CP_SP, params)
-    assert CP_SP.flags == SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE | SubaruFlagsSP.CAMERA_ECHO
-    assert CP_SP.safetyParam == SubaruSafetyFlagsSP.STOP_AND_GO | SubaruSafetyFlagsSP.CAMERA_ECHO
+    assert CP_SP.flags == SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE
+    assert CP_SP.safetyParam == SubaruSafetyFlagsSP.STOP_AND_GO
     ci = interfaces[car](CP, CP_SP)
     CC = structs.CarControl(enabled=True, longActive=True).as_reader()
     speeds = []
@@ -434,7 +435,6 @@ class TestSubaruCameraCopies(unittest.TestCase):
     fingerprints = dict.fromkeys(range(7), {})
     CP = CarInterface.get_params(car, fingerprints, [], alpha_long=True, is_release=False, docs=False)
     CP_SP = CarInterface.get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
-    CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
     return CarInterface(CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
   def _copies(self, ci, frames, addr, n, accel=0.0, v_ego=10.0, brake_last=None, throttle_last=None):

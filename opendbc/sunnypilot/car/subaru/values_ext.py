@@ -10,10 +10,8 @@ from enum import IntFlag
 
 class SubaruSafetyFlagsSP:
   STOP_AND_GO = 1
-  CAMERA_ECHO = 2
 
 
 class SubaruFlagsSP(IntFlag):
   STOP_AND_GO = 1
   STOP_AND_GO_MANUAL_PARKING_BRAKE = 2
-  CAMERA_ECHO = 4
