@@ -47,10 +47,8 @@
 #define SUBARU_ALT_BUS  1U
 #define SUBARU_CAM_BUS  2U
 
-// A steering panda is a second panda across the steering bus of a swapped harness. It keeps the camera's steering and
-// dash frames from the car, so openpilot's, sent on the tap, are the only ones there. It sends its status, and the
-// camera's dash frames at SUBARU_STEERING_PANDA_COPY | their address with the checksum of the new address, and blocks
-// while it hears the comma's heartbeat. 29-bit IDs that lose arbitration to all the car's
+// a steering panda sends its status and its copies of the camera's dash frames (COPY | address) as 29-bit IDs, which
+// lose arbitration to the car's
 #define SUBARU_STEERING_PANDA_COPY          0x1FFF1000U
 #define SUBARU_STEERING_PANDA_ADDR_MASK     0x7FFU
 #define MSG_SUBARU_STEERING_PANDA_STATUS    SUBARU_STEERING_PANDA_COPY
@@ -83,8 +81,6 @@
   {MSG_SUBARU_ES_STATIC_1,       SUBARU_MAIN_BUS, 8, .check_relay = false}, \
   {MSG_SUBARU_ES_STATIC_2,       SUBARU_MAIN_BUS, 8, .check_relay = false}, \
 
-// steer_bus carries the steering messages and lkas_state_bus the camera's ES_LKAS_State: main and camera, or both
-// the tapped bus when the harness's CAN pairs are swapped
 #define SUBARU_RX_CHECKS(steer_bus, lkas_state_msg, lkas_state_bus, alt_bus, cruise_msg, cruise_bus)                              \
   {.msg = {{MSG_SUBARU_Throttle,        SUBARU_MAIN_BUS,  8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
   {.msg = {{MSG_SUBARU_Steering_Torque, (steer_bus),      8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
@@ -423,8 +419,7 @@ static bool subaru_fwd_hook(int bus_num, int addr) {
     block_msg = safety_setup.subaru_longitudinal && !pt_on_alt && !safety.subaru_stock_aeb;
   }
 
-  // the steering panda itself: the camera's steering and dash frames stop at it, and its own frames and the comma's
-  // heartbeat stay on the car's side
+  // a steering panda stops the camera's steering and dash frames, and keeps the link's frames from the camera
   if (safety_setup.subaru_steering_block) {
     const bool from_camera = (es_addr == MSG_SUBARU_ES_LKAS) || (es_addr == MSG_SUBARU_ES_LKAS_ANGLE) || (es_addr == MSG_SUBARU_ES_DashStatus) ||
                              (es_addr == MSG_SUBARU_ES_LKAS_State) || (es_addr == MSG_SUBARU_ES_Infotainment);
@@ -474,10 +469,8 @@ static safety_config subaru_init(uint16_t param) {
     SUBARU_COMMON_TX_MSGS(SUBARU_ALT_BUS)
   };
 
-  // CAN pairs swapped in a gen2 car's harness: the powertrain bus crosses the relay, laid out as gen1's main bus, so
-  // openpilot can replace the camera's cruise messages; the steering bus is the tap, so it steers only behind a steering
-  // panda. There it sends on the tap, with either steering message (the hook refuses the one that is not the car's), and
-  // the camera's own frame heard on the tap is a steering panda that is not blocking
+  // swapped harness: the powertrain bus crosses the relay and the steering bus is the tap. Behind a steering panda
+  // openpilot steers on the tap, where the camera's own frame means the panda is not blocking
 #define SUBARU_STEERING_PANDA_TX_MSGS \
   {MSG_SUBARU_STEERING_PANDA_HEARTBEAT, SUBARU_ALT_BUS, 8, .check_relay = false}, \
   {MSG_SUBARU_ES_LKAS,                  SUBARU_ALT_BUS, 8, .check_relay = true}, \
@@ -504,11 +497,11 @@ static safety_config subaru_init(uint16_t param) {
   const uint16_t SUBARU_PARAM_GEN2 = 1;
   const uint16_t SUBARU_PARAM_SWAPPED_HARNESS = 64;
   const uint16_t SUBARU_PARAM_CAMERA_BRAKE = 128;
+  const uint16_t SUBARU_PARAM_STEERING_PANDA = 4096;
 
   safety_setup.subaru_gen2 = GET_FLAG(param, SUBARU_PARAM_GEN2);
   safety_setup.subaru_swapped_harness = GET_FLAG(param, SUBARU_PARAM_SWAPPED_HARNESS);
   safety_setup.subaru_camera_brake = GET_FLAG(param, SUBARU_PARAM_CAMERA_BRAKE);
-  const uint16_t SUBARU_PARAM_STEERING_PANDA = 4096;
   safety_setup.subaru_steering_panda = safety_setup.subaru_swapped_harness && GET_FLAG(param, SUBARU_PARAM_STEERING_PANDA);
   safety_setup.subaru_steering_block = GET_FLAG(param, SUBARU_PARAM_STEERING_BLOCK);
   safety_setup.subaru_lkas_angle = false;
@@ -531,7 +524,6 @@ static safety_config subaru_init(uint16_t param) {
 
   safety_config ret;
   if (safety_setup.subaru_steering_block) {
-    // it sends nothing of openpilot's: what it blocks is in the forward hook
     static const RxCheck subaru_steering_block_rx_checks[] = {
       {.msg = {{MSG_SUBARU_ES_LKAS_State, SUBARU_CAM_BUS, 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     };
