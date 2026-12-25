@@ -537,7 +537,7 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     CP_SP = interfaces[car].get_params_sp(CP, car, self.FINGERPRINT, list(car_fw), alpha_long=True, is_release_sp=False, docs=False)
     return interfaces[car](CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
-  def test_gen2_long_no_steering(self):
+  def test_swapped_harness_long(self):
     cases = (
       ("SUBARU_OUTBACK", SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS),
       ("SUBARU_CROSSTREK_2025", SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE),
@@ -653,7 +653,7 @@ class TestSubaruSwappedHarness(unittest.TestCase):
                 CanData(*packer.make_can_msg("Throttle", 0, {}))]
       assert {d[5] for d in TestSubaruCameraCopies._copies(ci, frames, 0x40, 3)} == {expected}, car
 
-  def test_outback_legacy_engine_fw_split(self):
+  def test_outback_engine_fw(self):
     for car in ("SUBARU_OUTBACK", "SUBARU_OUTBACK_2023", "SUBARU_LEGACY"):
       na_fw = [structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.engine, fwVersion=b"\xbc\x22\x60\x71\x07")]
       na_ci, packer = self._interface(car, na_fw)
