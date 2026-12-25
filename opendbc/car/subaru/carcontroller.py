@@ -437,10 +437,10 @@ class CarController(CarControllerBase, CameraCopiesController):
 
       if self.CP.openpilotLongitudinalControl:
         camera_brake = bool(self.CP.flags & SubaruFlags.CAMERA_BRAKE)
-        # The camera's ES_Brake and its authenticated copy go to the car as they are on a CAMERA_BRAKE car, and the whole
-        # burst shares one counter, so openpilot's frames answer each of the camera's, once, on its counter
+        # a CAMERA_BRAKE camera's burst shares one counter with its ES_Brake, so openpilot answers each frame on it
         counter = int(CS.es_distance_msg["COUNTER"]) if camera_brake else self.frame // 5
-        if counter != self.camera_counter_sent if camera_brake else self.frame % 5 == 0:
+        due = counter != self.camera_counter_sent if camera_brake else self.frame % 5 == 0
+        if due:
           self.camera_counter_sent = counter
           can_sends.append(subarucan.create_es_status(self.packer, counter, CS.es_status_msg, bus,
                                                       self.CP.openpilotLongitudinalControl, CC.longActive, cruise_rpm))

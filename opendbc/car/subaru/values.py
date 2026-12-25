@@ -267,19 +267,13 @@ class SubaruFlags(IntFlag):
   DISABLE_EYESIGHT = 2
   HAS_BSM = 128  # blind spot monitoring
   ENGINE_H6 = 256  # the 3.6 flat-six, from the engine firmware
-  # A gen2 car whose harness has its CAN pairs swapped, so the powertrain bus crosses the relay and the steering bus is
-  # the tap: openpilot can replace the camera's cruise messages and cannot steer
+  # gen2 harness with its CAN pairs swapped: the powertrain bus crosses the relay and the steering bus is the tap
   # https://community.sunnypilot.ai/t/how-to-flip-can-bus-pairs-on-hyundai-kia-genesis-camera-harness/2276
   SWAPPED_HARNESS = 512
-  # The camera's brake command has an authenticated copy (0x22B: ES_Brake's pressure, counter and brake bit, then a
-  # 4 byte MAC) on the newer cars, so the camera keeps the brake and openpilot replaces the throttle side only
-  CAMERA_BRAKE = 1024
-  # The FA24F 2.4L turbo engine on Outback/Legacy XT, from engine firmware bytes 2c a0 / 2c a2
-  ENGINE_TURBO = 2048
+  CAMERA_BRAKE = 1024  # the camera authenticates ES_Brake with a MAC in 0x22B, so the brake stays the camera's
+  ENGINE_TURBO = 2048  # FA24F 2.4L turbo on Outback/Legacy XT, from engine firmware bytes 2c a0 / 2c a2
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
-  # A second panda across the steering bus of a swapped harness, which the comma reaches on its tap: it keeps the
-  # camera's steering and dash frames from the car, so openpilot's are the only ones, and copies the dash frames back
-  STEERING_PANDA = 16384
+  STEERING_PANDA = 16384  # a second panda across a swapped harness's steering bus blocks the camera's steering
 
   # Static flags
   GLOBAL_GEN2 = 4
@@ -303,8 +297,7 @@ class CanBus:
   camera = 2
 
 
-# The steering panda's status, and its copies of the camera's dash frames at this | their address. 29-bit IDs this
-# high lose arbitration to every frame of the car's
+# the steering panda's status, and its copies of the camera's dash frames at this | their address
 STEERING_PANDA_COPY = 0x1FFF1000
 
 
@@ -333,8 +326,6 @@ def subaru_bus_config(flags: int) -> SubaruBusConfig:
   hybrid = bool(flags & SubaruFlags.HYBRID)
   preglobal = bool(flags & SubaruFlags.PREGLOBAL)
 
-  # Gen2 stock and dual-panda keep powertrain on alt and steering on main;
-  # swapped-harness swaps those CAN pairs so powertrain crosses the relay on main.
   pt_on_alt = gen2 and not swapped
   steering_panda = swapped and bool(flags & SubaruFlags.STEERING_PANDA)
   op_long_capable = (not gen2) or swapped
@@ -585,11 +576,8 @@ _FORESTER_2022_LONG: dict = {
   "THROTTLE_MAX_V": [2618, 3514, 4250],
 }
 
-# 2020-22 Outback and Legacy split by engine FW across 47 public cars (no pitch):
-# - 2.5L NA (25 cars, FW bytes 22 60 / 22 61): 0.0% of highway frames > 4100, keeps standard 4100 ceiling.
-# - 2.4L Turbo XT (22 cars, FW bytes 2c a0 / 2c a2, same FA24F as Ascent): holds ~300 more throttle and ~200 less
-#   RPM at highway speed, with 2.9-3.1% of highway frames > 4100; shares Ascent's FA24F gas ceiling under TURBO_GAS
-#   while keeping the 600 brake cap.
+# 2020-22 Outback/Legacy 2.5L NA stays under the 4100 gas ceiling at highway speed. The 2.4L Turbo XT (the Ascent's
+# FA24F) holds ~300 more throttle and ~200 less RPM there, and takes the Ascent's ceiling under TURBO_GAS.
 _OUTBACK_GEN2_LONG: dict = {
   **_FORESTER_LONG,
   "THROTTLE_HOLD_V": [1818, 1938, 1993, 2075, 2188, 2271, 2346, 2456, 2560, 2650, 2740, 2770, 2780, 2890, 2960, 3184, 3225],
@@ -611,11 +599,7 @@ _OUTBACK_GEN2_XT_LONG: dict = {
 }
 OUTBACK_TURBO_ENGINE_FW_BYTES = (b'\x2c\xa0', b'\x2c\xa2')
 
-# A 2023 Ascent, over the 2019-21 Ascent (same 2.4L turbo): 65 s of grade-corrected stock cruise from one car, 5 to
-# 18 m/s. Steady cruise at 14 to 17 m/s holds +85 counts over the 2019-21 Ascent and matches its Cruise_RPM within
-# 2 rpm; throttle gain is fitted to its pulls from 5 to 18 m/s, and the rest (above 18 m/s, below 5 m/s, coastdown
-# and the Ascent gas ceiling) stays on the 2019-21 Ascent's tables. On a flat road the Ascent ceiling allows at most
-# +1.82 m/s^2 on these tables.
+# 2023 Ascent: steady cruise holds +85 counts over the 2019-21 Ascent, throttle gain measured from 5 to 18 m/s
 _ASCENT_2023_LONG: dict = {
   **_ASCENT_LONG,
   "THROTTLE_HOLD_V": [1818, 2085, 2185, 2265, 2305, 2345, 2355, 2385, 2476, 2550, 2676, 2789, 2927, 3081, 3345],
@@ -624,9 +608,7 @@ _ASCENT_2023_LONG: dict = {
   "THROTTLE_MAX_V": [2618, 3600, 5000],
 }
 
-# A 2025 Impreza, from 7 minutes (439 s) of steady stock cruise with the grade removed across two routes, 7 to 28 m/s
-# (highway and city speeds). From 8 to 28 m/s the hold pair, the step and the gains are measured from its camera's
-# commands; below 5 m/s the 2021 Crosstrek's values stay unmeasured. The 2024-25 Crosstrek shares the entry unmeasured.
+# 2025 Impreza: measured from 8 to 28 m/s, the 2021 Crosstrek's values below 5 m/s. UNMEASURED on the 2024-25 Crosstrek
 _CROSSTREK_2025_LONG: dict = {
   **_CROSSTREK_LONG,
   "THROTTLE_HOLD_BP": [0.0, 3.0, 5.0, 8.0, 11.0, 14.0, 17.0, 20.0, 23.5, 27.0, 32.5],

@@ -730,7 +730,7 @@ class TestSubaruGen1AngleLongitudinalSafety(TestSubaruLongitudinalSafetyBase, Te
                                             SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment],
                            SUBARU_MAIN_BUS: [SubaruMsg.Brake_Status, SubaruMsg.Throttle]}
 
-  def test_the_cars_own_frames_satisfy_every_rx_check(self):
+  def test_rx_checks_valid(self):
     for counter in range(2):
       for name, bus in (("Throttle", SUBARU_MAIN_BUS), ("Steering_Torque", SUBARU_MAIN_BUS), ("Wheel_Speeds", SUBARU_MAIN_BUS),
                         ("Brake_Status", SUBARU_MAIN_BUS), ("Steering_2", SUBARU_MAIN_BUS), ("ES_Status", SUBARU_CAM_BUS),
@@ -752,8 +752,6 @@ class TestSubaruGen2SwappedHarnessStockLongitudinalSafety(TestSubaruStockLongitu
 
 
 class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafetyBase):
-  """A gen2 car with the harness's CAN pairs swapped: the powertrain bus crosses the relay where gen1's main bus does,
-  and the steering bus is the tap."""
   SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS
   TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS]] + long_tx_msgs(SUBARU_MAIN_BUS) + \
             [[SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
@@ -772,7 +770,7 @@ class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafet
     steering_panda = bool(self.SAFETY_PARAM & SubaruSafetyFlags.STEERING_PANDA)
     self.assertEqual(steering_panda, self._tx(libsafety_py.make_CANPacket(STEERING_PANDA_HEARTBEAT, SUBARU_ALT_BUS, bytes(8))))
 
-  def test_the_cars_own_frames_satisfy_every_rx_check(self):
+  def test_rx_checks_valid(self):
     for counter in range(2):
       for name, bus in self.RX_CHECK_MSGS:
         self.assertTrue(self._rx(self._car_frame(name, bus, {"COUNTER": counter})), name)
@@ -780,7 +778,6 @@ class TestSubaruGen2SwappedHarnessLongitudinalSafety(TestSubaruLongitudinalSafet
 
 
 class TestSubaruGen2SwappedHarnessTurboGasSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
-  """Outback/Legacy 2.4T XT shares the FA24F gas ceiling with Ascent while keeping the 600-count brake cap."""
   SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.TURBO_GAS
   MAX_BRAKE = 600
   MAX_GAS_BP = long_tune(CAR.SUBARU_ASCENT)["THROTTLE_MAX_BP"]
@@ -800,8 +797,6 @@ class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruGen2SwappedH
 
 
 class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruGen2SwappedHarnessAngleLongitudinalSafety):
-  """The newer cars authenticate the camera's brake command, so its ES_Brake goes through and openpilot replaces
-  ES_Distance, its second copy and ES_Status."""
   SAFETY_PARAM = TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.CAMERA_BRAKE
   TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS], [SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS], [SubaruMsg.ES_Status, SUBARU_MAIN_BUS],
              [SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
@@ -814,7 +809,7 @@ class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruGen2SwappedHarness
   def test_brake_safety_check(self):
     pass
 
-  def test_the_second_distance_message_has_the_same_gas_ceiling(self):
+  def test_distance_2_gas_limit(self):
     self.safety.set_controls_allowed(True)
     self._set_speed(0.)
     for gas, allowed in ((self.MAX_GAS, True), (self.MAX_GAS + 1, False)):
@@ -823,8 +818,6 @@ class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruGen2SwappedHarness
 
 
 class TestSubaruSteeringPandaBase(TestSubaruSafetyBase):
-  """A second panda across the steering bus keeps the camera's steering and dash frames from the car: openpilot sends
-  its own on the tap, and reads the camera's ES_LKAS_State from the panda's copy."""
   ALT_MAIN_BUS = SUBARU_MAIN_BUS
   SCANNED_ADDRS = [*common.SafetyTest.SCANNED_ADDRS, *STEERING_PANDA_ADDRS]
   TAP_RELAY_MALFUNCTION_ADDRS = {SUBARU_ALT_BUS: tuple(CAMERA_STEERING_ADDRS)}
@@ -840,8 +833,6 @@ class TestSubaruSteeringPandaBase(TestSubaruSafetyBase):
 
 
 class TestSubaruSteeringBlockSafety(common.SafetyTest):
-  """The steering panda's own mode: it sends nothing, the camera's steering and dash frames stop at it, and its own
-  frames and the comma's heartbeat stay on the car's side."""
   DBC = "subaru_global_2017_generated"
   SAFETY_MODEL = CarParams.SafetyModel.subaru
   SAFETY_PARAM = SubaruSafetyFlags.STEERING_BLOCK
