@@ -27,6 +27,8 @@ class CarInterface(CarInterfaceBase):
     # Detect infotainment message sent from the camera
     if not (ret.flags & SubaruFlags.PREGLOBAL) and 0x323 in fingerprint[2]:
       ret.flags |= SubaruFlags.SEND_INFOTAINMENT.value
+    if ret.flags & SubaruFlags.LKAS_ANGLE and 0x22c in fingerprint[2]:
+      ret.flags |= SubaruFlags.ES_DISTANCE_2.value
 
     if ret.flags & SubaruFlags.PREGLOBAL:
       if 0x25c in fingerprint[0]:
@@ -129,6 +131,8 @@ class CarInterface(CarInterfaceBase):
 
     if ret.openpilotLongitudinalControl:
       ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.LONG.value
+      if ret.flags & SubaruFlags.ES_DISTANCE_2:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.ES_DISTANCE_2.value
 
     return ret
 

@@ -60,7 +60,7 @@ _CROSSTREK_LONG: dict = {
   # Stock closes the throttle entirely for any deceleration below 8 m/s, and from 9 m/s up has it closed by the
   # deceleration the closed throttle makes (THR_DECEL_V), braking only beyond that.
   "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
-  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.3, 0.27, 0.24, 0.24, 0.3, 0.35],  # m/s^2 at which the throttle reaches the floor
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.3, 0.27, 0.24, 0.24, 0.3, 0.35],  # m/s^2 at which the throttle reaches zero torque
   # Fraction of the throttle-above-idle kept while a deceleration is requested. Below about 1 m/s
   # the hold table and the torque converter together drive the car forward against its own brake,
   # delivering 17% of the request. Ramped out entirely by 3 m/s, where delivery is already 83-85%.
@@ -218,7 +218,7 @@ class CarControllerParams:
   THROTTLE_MAX = 4100
 
   THROTTLE_INACTIVE = 1818  # corresponds to zero acceleration
-  THROTTLE_ENGINE_BRAKE = 808  # while braking, eyesight sets throttle to this, probably for engine braking
+  THROTTLE_ZERO_TORQUE = 1808  # 0.0 Nm with Signal2 = 1. Counts in 808..1807 map to closed throttle.
 
   BRAKE_MIN = 0
   BRAKE_MAX = 600  # about -3.5m/s2 from testing
@@ -248,6 +248,7 @@ class SubaruSafetyFlags(IntFlag):
   ASCENT = 32
   PREGLOBAL_ENGINE_H6 = 256
   PREGLOBAL_LKAS_BUTTON = 1024
+  ES_DISTANCE_2 = 2048
 
 
 class SubaruFlags(IntFlag):
@@ -257,6 +258,7 @@ class SubaruFlags(IntFlag):
   HAS_BSM = 128  # blind spot monitoring
   ENGINE_H6 = 256  # the 3.6 flat-six, from the engine firmware
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
+  ES_DISTANCE_2 = 8192  # camera sends ES_Distance_2 (0x22C), which the ECM obeys over 0x221
 
   # Static flags
   GLOBAL_GEN2 = 4
@@ -433,8 +435,6 @@ class CAR(Platforms):
 _FORESTER_LONG: dict = {
   **_CROSSTREK_LONG,
   "G_SENSOR_GRADE": False,
-  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 11.0],  # m/s
-  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.7],
   "THROTTLE_HOLD_BP": [0.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0],
   "THROTTLE_HOLD_V": [1818, 1876, 1958, 1980, 2119, 2157, 2267, 2467, 2608, 2636, 2701, 2765, 2883, 2999, 3142, 3203, 3216],
   "RPM_HOLD_BP": [0.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0],
@@ -458,6 +458,8 @@ _FORESTER_LONG: dict = {
   # adding brake for decelerations the closed throttle already covered.
   "THR_DECEL_BP": [0.0,  1.0,  3.0,   5.0,   7.0,   9.0,   12.0,  16.0,  20.0,  24.0,  28.0],
   "THR_DECEL_V": [0.22, 0.05, -0.37, -0.47, -0.65, -0.71, -0.63, -0.55, -0.49, -0.47, -0.51],
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.70, 0.63, 0.55, 0.49, 0.47, 0.51],
   "THROTTLE_MAX_BP": [0.0, 13.2, 16.5, 17.0, 19.0, 20.15, 26.25, 36.0],  # m/s
   "THROTTLE_MAX_V": [2618, 3402, 3402, 3432, 3626, 3784, 4100, 4100],
 }
@@ -497,7 +499,7 @@ _ASCENT_LONG: dict = {
   "THROTTLE_MAX_BP": [0.0, 9.0, 36.0],  # m/s
   "THROTTLE_MAX_V": [2618, 3600, 5000],
   "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],
-  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.24, 0.2, 0.19, 0.19, 0.19, 0.29],
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.24, 0.24, 0.2, 0.19, 0.19, 0.19, 0.29],
 }
 
 # 2019-21 Forester. Stock EyeSight's commands on 36 of comma's public cars, with the car's own G_Sensor as the flat-road
@@ -533,6 +535,8 @@ _FORESTER_2022_LONG: dict = {
   "THROTTLE_GAIN_V": [480, 530, 620, 760, 880, 780],
   "RPM_GAIN_UP_V": [210, 290, 400, 510, 560, 700],
   "THR_DECEL_V": [0.22, 0.05, -0.08, -0.12, -0.18, -0.25, -0.25, -0.23, -0.22, -0.25, -0.25],
+  "THROTTLE_DECEL_FLOOR_BP": [6.0, 7.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.18, 0.25, 0.25, 0.23, 0.22, 0.25, 0.25],
   "THROTTLE_MAX_BP": [0.0, 15.0, 29.0],  # m/s
   "THROTTLE_MAX_V": [2618, 3514, 4250],
 }

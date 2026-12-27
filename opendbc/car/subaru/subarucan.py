@@ -27,7 +27,7 @@ def create_steering_status(packer):
 
 
 def create_es_distance(packer, frame, es_distance_msg, bus, pcm_cancel_cmd, long_enabled = False, brake_cmd = False, cruise_throttle = 0,
-                       brake_lights = False, camera_stopped = False):
+                       brake_lights = False, camera_stopped = False, msg_name = "ES_Distance"):
   values = {s: es_distance_msg[s] for s in [
     "CHECKSUM",
     "Signal1",
@@ -54,6 +54,8 @@ def create_es_distance(packer, frame, es_distance_msg, bus, pcm_cancel_cmd, long
 
   if long_enabled:
     values["Cruise_Throttle"] = cruise_throttle
+    # Signal2 is the torque word's top 3 bits, and stock holds 1 (2 adds 819.2 Nm).
+    values["Signal2"] = 1
 
     # The camera's soft disable is carried while the brake lamps are lit: the ECM drops cruise main
     # 0.5 s after lamps with no cancel in the burst, and the camera then latches Cruise_Fault until
@@ -72,8 +74,9 @@ def create_es_distance(packer, frame, es_distance_msg, bus, pcm_cancel_cmd, long
   if pcm_cancel_cmd:
     values["Cruise_Cancel"] = 1
     values["Cruise_Throttle"] = 1818 # inactive throttle
+    values["Signal2"] = 1
 
-  return packer.make_can_msg("ES_Distance", bus, values)
+  return packer.make_can_msg(msg_name, bus, values)
 
 
 def create_es_lkas_state(packer, frame, es_lkas_state_msg, enabled, lat_active, cruise_available,

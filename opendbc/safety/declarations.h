@@ -417,6 +417,7 @@ typedef struct {
   bool subaru_gen2;
   bool subaru_lkas_angle;
   bool subaru_ascent;
+  bool subaru_es_distance_2;
   bool subaru_pg_reversed_driver_torque;
   bool subaru_pg_outback_2018_torque;
   bool subaru_pg_engine_h6;
@@ -449,7 +450,6 @@ typedef struct {
 
   bool subaru_stop_and_go;
   bool subaru_longitudinal;
-  bool subaru_camera_echo;
 
   bool tesla_fsd_14;
   uint8_t tesla_mads_screen_button_fingers;  // touch points for a MADS button press, 0 = disabled
