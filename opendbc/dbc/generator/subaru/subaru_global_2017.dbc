@@ -16,7 +16,7 @@ BO_ 545 ES_Distance: 8 XXX
  SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
  SG_ Signal1 : 12|3@1+ (1,0) [0|7] "" XXX
  SG_ Cruise_Fault : 15|1@1+ (1,0) [0|1] "" XXX
- SG_ Cruise_Throttle : 16|13@1+ (1,0) [0|4095] "" XXX
+ SG_ Cruise_Throttle : 16|13@1+ (1,0) [0|8191] "" XXX
  SG_ Signal2 : 29|3@1+ (1,0) [0|15] "" XXX
  SG_ Car_Follow : 32|1@1+ (1,0) [0|1] "" XXX
  SG_ Low_Speed_Follow : 33|1@1+ (1,0) [0|1] "" XXX
@@ -74,10 +74,11 @@ BO_ 576 CruiseControl: 8 XXX
  SG_ Cruise_Activated : 41|1@1+ (1,0) [0|1] "" XXX
  SG_ Signal2 : 42|22@1+ (1,0) [0|4194303] "" XXX
 
-CM_ SG_ 545 Cruise_Throttle "RPM-like output signal";
+CM_ SG_ 545 Cruise_Throttle "0.1 Nm/LSB cruise torque request with Signal2 = 1 (1808 = 0.0 Nm, 808 = -100.0 Nm)";
 CM_ SG_ 545 Cruise_EPB "1 = Electric Parking Brake set";
 CM_ SG_ 545 Distance_Swap "Switch from Close to Far distance";
 CM_ SG_ 545 Cruise_Soft_Disable "Eyesight Temporary disable, sets CruiseControl Activated = 0";
+CM_ SG_ 556 Cruise_Throttle "0.1 Nm/LSB cruise torque request with Signal2 = 1 (1808 = 0.0 Nm, 808 = -100.0 Nm). ECM obeys this over 0x221 when present.";
 CM_ SG_ 546 Cruise_RPM "ES RPM output for ECM and TCM";
 CM_ SG_ 546 Signal3 "0 when cruise_activated = 1";
 CM_ SG_ 803 Signal1 "Seems to be static, set only on some cars";
