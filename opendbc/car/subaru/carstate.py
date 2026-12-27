@@ -188,7 +188,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
 
     if not (self.CP.flags & SubaruFlags.HYBRID):
       self.es_distance_msg = copy.copy(cp_es_distance.vl["ES_Distance"])
-    if self.CP.flags & SubaruFlags.CAMERA_BRAKE:
+    if self.CP.flags & (SubaruFlags.CAMERA_BRAKE | SubaruFlags.ES_DISTANCE_2):
       self.es_distance_2_msg = copy.copy(cp_es_brake.vl["ES_Distance_2"])
 
     self.es_dashstatus_msg = copy.copy(cp_dash.vl[bus_cfg.dashstatus_msg])

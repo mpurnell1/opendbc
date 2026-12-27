@@ -417,6 +417,7 @@ typedef struct {
   bool subaru_gen2;
   bool subaru_lkas_angle;
   bool subaru_ascent;
+  bool subaru_es_distance_2;
   bool subaru_turbo_gas;
   bool subaru_swapped_harness;
   bool subaru_camera_brake;

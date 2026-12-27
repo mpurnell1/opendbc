@@ -53,12 +53,9 @@ _CROSSTREK_LONG: dict = {
   "THROTTLE_GAIN_V": [355, 520, 680, 880, 900, 890, 850],
   "THROTTLE_STEP_BP": [3.0, 5.5, 8.0, 11.0, 15.5],  # m/s
   "THROTTLE_STEP_V": [225, 160, 100, 55, 0],  # counts, reached once the request passes THROTTLE_STEP_FULL_AT
-  # Stock closes the throttle entirely for any deceleration below 8 m/s, and from 8 m/s up its cut
-  # reaches the engine-brake floor by -0.7 m/s^2 (subaru-forester-long-gains.md), so the cut is
-  # the span from hold to floor divided by this acceleration. A flat gain left 1000 to 1700
-  # counts open at highway speed and the brake made up the difference.
-  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 11.0],  # m/s
-  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.7],  # m/s^2 at which the throttle reaches the floor
+  # Throttle reaches zero torque (1808) before hydraulic brake engages, matched to -THR_DECEL.
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.40, 0.44, 0.44, 0.52, 0.55, 0.62],  # m/s^2 at which the throttle reaches zero torque
   # Fraction of the throttle-above-idle kept while a deceleration is requested. Below about 1 m/s
   # the hold table and the torque converter together drive the car forward against its own brake,
   # delivering 17% of the request. Ramped out entirely by 3 m/s, where delivery is already 83-85%.
@@ -224,7 +221,7 @@ class CarControllerParams:
   THROTTLE_MAX = 4100
 
   THROTTLE_INACTIVE = 1818  # corresponds to zero acceleration
-  THROTTLE_ENGINE_BRAKE = 808  # while braking, eyesight sets throttle to this, probably for engine braking
+  THROTTLE_ZERO_TORQUE = 1808  # 0.0 Nm with Signal2 = 1. Counts in 808..1807 map to closed throttle.
 
   BRAKE_MIN = 0
   BRAKE_MAX = 600  # about -3.5m/s2 from testing
@@ -257,6 +254,7 @@ class SubaruSafetyFlags(IntFlag):
   PREGLOBAL_ENGINE_H6 = 256
   TURBO_GAS = 512
   PREGLOBAL_LKAS_BUTTON = 1024
+  ES_DISTANCE_2 = 2048
   STEERING_PANDA = 4096
   STEERING_BLOCK = 8192  # the steering panda's own mode
 
@@ -273,6 +271,7 @@ class SubaruFlags(IntFlag):
   CAMERA_BRAKE = 1024  # the camera authenticates ES_Brake with a MAC in 0x22B, so the brake stays the camera's
   ENGINE_TURBO = 2048  # FA24F 2.4L turbo on Outback/Legacy XT, from engine firmware bytes 2c a0 / 2c a2
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
+  ES_DISTANCE_2 = 8192  # camera sends ES_Distance_2 (0x22C), which the ECM obeys over 0x221
   STEERING_PANDA = 16384  # a second panda across a swapped harness's steering bus blocks the camera's steering
 
   # Static flags
@@ -524,6 +523,8 @@ _FORESTER_LONG: dict = {
   # adding brake for decelerations the closed throttle already covered.
   "THR_DECEL_BP": [0.0,  1.0,  3.0,   5.0,   7.0,   9.0,   12.0,  16.0,  20.0,  24.0,  28.0],
   "THR_DECEL_V": [0.22, 0.05, -0.37, -0.47, -0.65, -0.71, -0.63, -0.55, -0.49, -0.47, -0.51],
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.70, 0.63, 0.55, 0.49, 0.47, 0.51],
   "THROTTLE_MAX_BP": [0.0, 13.2, 16.5, 17.0, 19.0, 20.15, 26.25, 36.0],  # m/s
   "THROTTLE_MAX_V": [2618, 3402, 3402, 3432, 3626, 3784, 4100, 4100],
 }
@@ -547,6 +548,8 @@ _ASCENT_LONG: dict = {
   "RPM_GAIN_UP_BP": [5.5, 11.75, 22.75],  # m/s
   "RPM_GAIN_UP_V": [397, 680, 824],
   "THR_DECEL_V": [0.25, 0.21, 0.0, 0.0, 0.0, -0.05, -0.05, -0.10, -0.15, -0.20, -0.25],
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 20.0, 24.0, 28.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.15, 0.20, 0.25],
   # The panda's Ascent curve (SUBARU_ASCENT_MAX_GAS_LOOKUP, safety/modes/subaru.h). Stock EyeSight is above the shared
   # one on 6% of an Ascent's cruise frames and above this one on 1%; under stock the counts between the two never made
   # 2.0 m/s^2 (34 cars), and these tables put the curve at 1.9 at most on a flat road.
@@ -572,6 +575,8 @@ _FORESTER_2022_LONG: dict = {
   "THROTTLE_GAIN_V": [480, 530, 620, 760, 880, 780],
   "RPM_GAIN_UP_V": [210, 290, 400, 510, 560, 700],
   "THR_DECEL_V": [0.22, 0.05, -0.08, -0.12, -0.18, -0.25, -0.25, -0.23, -0.22, -0.25, -0.25],
+  "THROTTLE_DECEL_FLOOR_BP": [6.0, 7.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.18, 0.25, 0.25, 0.23, 0.22, 0.25, 0.25],
   "THROTTLE_MAX_BP": [0.0, 15.0, 29.0],  # m/s
   "THROTTLE_MAX_V": [2618, 3514, 4250],
 }
@@ -583,7 +588,7 @@ _OUTBACK_GEN2_LONG: dict = {
   "THROTTLE_HOLD_V": [1818, 1938, 1993, 2075, 2188, 2271, 2346, 2456, 2560, 2650, 2740, 2770, 2780, 2890, 2960, 3184, 3225],
   "RPM_HOLD_V": [600, 1250, 1264, 1277, 1295, 1326, 1339, 1398, 1445, 1592, 1729, 1796, 1864, 1987, 2105, 2482, 2774],
   "THROTTLE_GAIN_V": [480, 615, 600, 895, 850, 900],
-  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.35],
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.40, 0.33, 0.28, 0.30, 0.32, 0.35],
   "THR_DECEL_V": [0.22, 0.05, -0.10, -0.22, -0.40, -0.40, -0.33, -0.28, -0.30, -0.32, -0.35],
   "THROTTLE_MAX_BP": [0.0, 15.0, 29.0],  # m/s
   "THROTTLE_MAX_V": [2618, 3514, 4250],
