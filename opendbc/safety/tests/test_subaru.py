@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import enum
+import itertools
 import unittest
 
 import numpy as np
@@ -27,6 +28,7 @@ class SubaruMsg(enum.IntEnum):
   ES_Brake          = 0x220
   ES_Distance       = 0x221
   ES_Status         = 0x222
+  ES_Distance_2     = 0x22c
   ES_DashStatus     = 0x321
   ES_LKAS_State     = 0x322
   ES_Infotainment   = 0x323
@@ -739,6 +741,44 @@ class TestSubaruGen1AngleLongitudinalSafety(TestSubaruLongitudinalSafetyBase, Te
     # the angle tests' _speed_msg takes m/s
     for _ in range(6):
       self.assertTrue(self._rx(self._speed_msg(speed)))
+
+
+class TestSubaruEsDistance2SafetyBase(TestSubaruLongitudinalSafetyBase):
+  def test_distance_2_gas_limit(self):
+    self.safety.set_controls_allowed(True)
+    self._set_speed(0.)
+    for gas, allowed in ((self.MAX_GAS, True), (self.MAX_GAS + 1, False)):
+      msg = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": gas, "Signal2": 1})
+      self.assertEqual(allowed, self._tx(msg))
+    for signal2 in range(8):
+      msg = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": self.INACTIVE_GAS, "Signal2": signal2})
+      self.assertEqual(signal2 == 1, self._tx(msg), signal2)
+
+
+class TestSubaruGen1AngleLongitudinalEsDistance2Safety(TestSubaruEsDistance2SafetyBase, TestSubaruGen1AngleLongitudinalSafety):
+  FLAGS = TestSubaruGen1AngleLongitudinalSafety.FLAGS | SubaruSafetyFlags.ES_DISTANCE_2
+  SAFETY_PARAM = FLAGS
+  TX_MSGS = TestSubaruGen1AngleLongitudinalSafety.TX_MSGS + [[SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (*TestSubaruGen1AngleLongitudinalSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_MAIN_BUS], SubaruMsg.ES_Distance_2),
+                             SUBARU_CAM_BUS: TestSubaruGen1AngleLongitudinalSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_CAM_BUS]}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [*TestSubaruGen1AngleLongitudinalSafety.FWD_BLACKLISTED_ADDRS[SUBARU_CAM_BUS], SubaruMsg.ES_Distance_2],
+                           SUBARU_MAIN_BUS: TestSubaruGen1AngleLongitudinalSafety.FWD_BLACKLISTED_ADDRS[SUBARU_MAIN_BUS]}
+
+  def test_distance_2_angle_long_only(self):
+    self.assertEqual(self.safety.set_safety_hooks(CarParams.SafetyModel.subaru, SubaruSafetyFlags.LONG | SubaruSafetyFlags.ES_DISTANCE_2), 0)
+    self.assertEqual(SUBARU_MAIN_BUS, self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Distance_2))
+
+  def test_fwd_matches_tx_msgs(self):
+    flags = (SubaruSafetyFlags.GEN2, SubaruSafetyFlags.LONG, SubaruSafetyFlags.LKAS_ANGLE,
+             SubaruSafetyFlags.ASCENT, SubaruSafetyFlags.ES_DISTANCE_2)
+    msg = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": self.INACTIVE_GAS, "Signal2": 1})
+    for bits in itertools.product((0, 1), repeat=len(flags)):
+      param = sum(f.value for b, f in zip(bits, flags, strict=True) if b)
+      self.assertEqual(self.safety.set_safety_hooks(CarParams.SafetyModel.subaru, param), 0)
+      self.safety.init_tests()
+      self.safety.set_controls_allowed(True)
+      blocked = self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Distance_2) == -1
+      self.assertEqual(blocked, bool(self._tx(msg)), param)
 
 
 class TestSubaruReleaseSafety(unittest.TestCase):

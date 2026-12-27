@@ -32,6 +32,7 @@
 #define MSG_SUBARU_ES_Brake              0x220U
 #define MSG_SUBARU_ES_Distance           0x221U
 #define MSG_SUBARU_ES_Status             0x222U
+#define MSG_SUBARU_ES_Distance_2         0x22cU
 #define MSG_SUBARU_ES_DashStatus         0x321U
 #define MSG_SUBARU_ES_LKAS_State         0x322U
 #define MSG_SUBARU_ES_Infotainment       0x323U
@@ -331,7 +332,7 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
   }
 
   // check es_distance cruise_throttle limits
-  if (msg->addr == MSG_SUBARU_ES_Distance) {
+  if ((msg->addr == MSG_SUBARU_ES_Distance) || (msg->addr == MSG_SUBARU_ES_Distance_2)) {
     const uint32_t es_throttle = GET_BYTES_LE(msg, 2, 2);
     const uint32_t cruise_throttle = es_throttle & 0x1FFFU;
     // Signal2 is the torque word's top 3 bits, and stock holds 1 (2 adds 819.2 Nm).
@@ -393,7 +394,8 @@ static bool subaru_fwd_hook(int bus_num, int addr) {
   // openpilot owns the ES longitudinal burst under gen1 longitudinal except while the camera's AEB
   // actuates; on gen2 the camera is disabled and its ES messages ride the alt bus
   const uint32_t es_addr = (uint32_t)addr;
-  const bool es_long = (es_addr == MSG_SUBARU_ES_Distance) || (es_addr == MSG_SUBARU_ES_Brake) || (es_addr == MSG_SUBARU_ES_Status);
+  const bool es_long = (es_addr == MSG_SUBARU_ES_Distance) || (es_addr == MSG_SUBARU_ES_Brake) || (es_addr == MSG_SUBARU_ES_Status) ||
+                       (safety_setup.subaru_es_distance_2 && (es_addr == MSG_SUBARU_ES_Distance_2));
   if (((unsigned int)bus_num == SUBARU_CAM_BUS) && es_long) {
     block_msg = safety_setup.subaru_longitudinal && !safety_setup.subaru_gen2 && !safety.subaru_stock_aeb;
   }
@@ -435,6 +437,13 @@ static safety_config subaru_init(uint16_t param) {
     SUBARU_CAMERA_ECHO_TX_MSGS
   };
 
+  static const CanMsg SUBARU_LKAS_ANGLE_LONG_DISTANCE_2_TX_MSGS[] = {
+    SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_ANGLE)
+    SUBARU_COMMON_LONG_TX_MSGS(SUBARU_MAIN_BUS)
+    {MSG_SUBARU_ES_Distance_2, SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},
+    SUBARU_CAMERA_ECHO_TX_MSGS
+  };
+
   static const CanMsg SUBARU_LKAS_ANGLE_GEN2_TX_MSGS[] = {
     SUBARU_BASE_TX_MSGS(SUBARU_ALT_BUS, MSG_SUBARU_ES_LKAS_ANGLE)
     SUBARU_COMMON_TX_MSGS(SUBARU_ALT_BUS)
@@ -451,6 +460,7 @@ static safety_config subaru_init(uint16_t param) {
 
   safety_setup.subaru_longitudinal = false;
   safety_setup.subaru_ascent = false;
+  safety_setup.subaru_es_distance_2 = false;
 #ifdef ALLOW_DEBUG
   const uint16_t SUBARU_PARAM_LONGITUDINAL = 2;
   safety_setup.subaru_longitudinal = GET_FLAG(param, SUBARU_PARAM_LONGITUDINAL);
@@ -468,7 +478,12 @@ static safety_config subaru_init(uint16_t param) {
     static const RxCheck subaru_lkas_angle_long_rx_checks[] = {
       SUBARU_LKAS_ANGLE_LONG_RX_CHECKS(SUBARU_MAIN_BUS, SUBARU_CAM_BUS)
     };
-    ret = BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_TX_MSGS);
+#ifdef ALLOW_DEBUG
+    const uint16_t SUBARU_PARAM_ES_DISTANCE_2 = 2048;
+    safety_setup.subaru_es_distance_2 = GET_FLAG(param, SUBARU_PARAM_ES_DISTANCE_2);
+#endif
+    ret = safety_setup.subaru_es_distance_2 ? BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_DISTANCE_2_TX_MSGS) : \
+                                              BUILD_SAFETY_CFG(subaru_lkas_angle_long_rx_checks, SUBARU_LKAS_ANGLE_LONG_TX_MSGS);
   } else if (safety_setup.subaru_lkas_angle) {
     static const RxCheck subaru_lkas_angle_rx_checks[] = {
       SUBARU_LKAS_ANGLE_RX_CHECKS(SUBARU_MAIN_BUS, SUBARU_CAM_BUS)
