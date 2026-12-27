@@ -173,6 +173,11 @@ def _initialize_stop_and_go(CP: structs.CarParams, CP_SP: structs.CarParamsSP, p
   if CP.brand == 'subaru' and not CP.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID):
     stop_and_go = int(params_dict.get("SubaruStopAndGo", 0)) == 1
     stop_and_go_manual_parking_brake = int(params_dict.get("SubaruStopAndGoManualParkingBrake", 0)) == 1
+    if CP.openpilotLongitudinalControl:
+      # the stop and the pull-away are openpilot's own; a manual parking brake car's camera still cancels cruise
+      # about four seconds into a stop it made itself, so that car keeps its standstill keep-alive
+      stop_and_go = False
+      stop_and_go_manual_parking_brake &= not CP.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.LKAS_ANGLE)
 
     if stop_and_go:
       CP_SP.flags |= SubaruFlagsSP.STOP_AND_GO.value
@@ -180,13 +185,6 @@ def _initialize_stop_and_go(CP: structs.CarParams, CP_SP: structs.CarParamsSP, p
       CP_SP.flags |= SubaruFlagsSP.STOP_AND_GO_MANUAL_PARKING_BRAKE.value
     if stop_and_go or stop_and_go_manual_parking_brake:
       CP_SP.safetyParam |= SubaruSafetyFlagsSP.STOP_AND_GO
-
-    # The camera faults about half a second after the car's brake echo or cruise throttle stops
-    # matching its own ACC command, taking PCB and LDW with it; under openpilot longitudinal it gets
-    # copies carrying the response its command expects (see camera_copies.py)
-    if CP.openpilotLongitudinalControl and not CP.flags & SubaruFlags.PREGLOBAL:
-      CP_SP.flags |= SubaruFlagsSP.CAMERA_ECHO.value
-      CP_SP.safetyParam |= SubaruSafetyFlagsSP.CAMERA_ECHO
 
 
 def _initialize_toyota(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params_dict: dict[str, str]) -> None:

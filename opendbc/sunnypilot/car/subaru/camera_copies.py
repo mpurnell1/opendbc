@@ -9,10 +9,9 @@ import numpy as np
 
 from opendbc.car import structs, DT_CTRL
 from opendbc.car.can_definitions import CanData
-from opendbc.car.subaru.values import CAR, CarControllerParams
+from opendbc.car.subaru.values import CAR, CarControllerParams, SubaruFlags
 
 from opendbc.sunnypilot.car.subaru import subarucan_ext
-from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP
 
 # The camera's ACC stays engaged under openpilot longitudinal (it reads the cruise switch by a path the
 # harness never sees) and faults about half a second after the car's response stops matching its
@@ -53,7 +52,9 @@ class CameraCopiesController:
   throttle_last: int
 
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
-    self.camera_echo = bool(CP_SP.flags & SubaruFlagsSP.CAMERA_ECHO)
+    # The camera faults about half a second after the car's brake echo or cruise throttle stops matching its own ACC
+    # command, taking PCB and LDW with it: under openpilot longitudinal it gets copies carrying the response it expects
+    self.camera_echo = CP.openpilotLongitudinalControl and not CP.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID)
     self.throttle_cruise_v = THROTTLE_CRUISE_V_BY_CAR.get(CP.carFingerprint, THROTTLE_CRUISE_V)
     self.gas_tap_frames = 0
 

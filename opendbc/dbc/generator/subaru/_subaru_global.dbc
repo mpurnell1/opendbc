@@ -53,6 +53,11 @@ BO_ 64 Throttle: 8 XXX
  SG_ Signal3 : 56|4@1+ (1,0) [0|15] "" XXX
  SG_ Off_Accel : 60|4@1+ (1,0) [0|15] "" XXX
 
+BO_ 65 Engine_Torque: 8 XXX
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
+ SG_ Target_Torque : 16|15@1+ (0.1,-1000) [-1000|2276.7] "Nm" XXX
+
 BO_ 316 Brake_Status: 8 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
