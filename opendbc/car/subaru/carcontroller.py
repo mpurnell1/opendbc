@@ -234,13 +234,13 @@ class CarController(CarControllerBase, CameraCopiesController):
         thr_raw = thr_hold + step * min(accel_ff / THROTTLE_STEP_FULL_AT, 1.0) + accel_ff * thr_gain
       else:
         floor_at = float(np.interp(v_ego_ff, self.p.THROTTLE_DECEL_FLOOR_BP, self.p.THROTTLE_DECEL_FLOOR_V))
-        thr_raw = thr_hold + accel_ff * (thr_hold - CarControllerParams.THROTTLE_MIN) / floor_at
+        thr_raw = thr_hold + accel_ff * (thr_hold - CarControllerParams.THROTTLE_ZERO_TORQUE) / floor_at
       # Near a stop the hold table holds the car against its own brake, so close the throttle
       # rather than part-closing it. Ramped out by 3 m/s, where delivery is already correct.
       if self.decel_req:
         keep = float(np.interp(v_ego_ff, self.p.THR_DECEL_CUT_BP,
                                self.p.THR_DECEL_CUT_V))
-        thr_raw = CarControllerParams.THROTTLE_MIN + (thr_raw - CarControllerParams.THROTTLE_MIN) * keep
+        thr_raw = CarControllerParams.THROTTLE_ZERO_TORQUE + (thr_raw - CarControllerParams.THROTTLE_ZERO_TORQUE) * keep
       apply_throttle = int(round(thr_raw))
       # The CVT ratio request carries real torque authority, so it gets the same treatment as the
       # throttle: an asymmetric gain and a slew limit, both bounded by what stock respects.
@@ -258,7 +258,7 @@ class CarController(CarControllerBase, CameraCopiesController):
       # throttle near its hold value is not slowing the car and must not be credited as if it
       # were. accel_ff carries the grade term, so a descent spills more to the brake, as
       # ford/carcontroller.py also does.
-      thr_span = max(thr_hold - CarControllerParams.THROTTLE_ENGINE_BRAKE, 1.0)
+      thr_span = max(thr_hold - CarControllerParams.THROTTLE_ZERO_TORQUE, 1.0)
       thr_closed = float(np.clip((thr_hold - apply_throttle) / thr_span, 0.0, 1.0))
       accel_thr_min = float(np.interp(v_ego_ff, self.p.THR_DECEL_BP,
                                       self.p.THR_DECEL_V)) * thr_closed
@@ -295,6 +295,8 @@ class CarController(CarControllerBase, CameraCopiesController):
                                         self.p.THROTTLE_MAX_V)),
                         self.p.THROTTLE_MAX)
       cruise_throttle = np.clip(apply_throttle, CarControllerParams.THROTTLE_MIN, thr_ceiling)
+      if cruise_throttle <= CarControllerParams.THROTTLE_ZERO_TORQUE:
+        cruise_throttle = CarControllerParams.THROTTLE_MIN
       cruise_rpm = np.clip(apply_rpm, CarControllerParams.RPM_MIN, CarControllerParams.RPM_MAX)
       cruise_brake = np.clip(apply_brake, CarControllerParams.BRAKE_MIN, self.p.BRAKE_MAX)
 
