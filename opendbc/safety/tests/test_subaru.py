@@ -115,8 +115,8 @@ class TestSubaruSafetyBase(common.CarSafetyTest):
 
 
 class TestSubaruStockLongitudinalSafetyBase(TestSubaruSafetyBase):
-  def _cancel_msg(self, cancel, cruise_throttle=0):
-    values = {"Cruise_Cancel": cancel, "Cruise_Throttle": cruise_throttle}
+  def _cancel_msg(self, cancel, cruise_throttle=0, signal2=1):
+    values = {"Cruise_Cancel": cancel, "Cruise_Throttle": cruise_throttle, "Signal2": signal2}
     return self.packer.make_can_msg_safety("ES_Distance", self.ALT_MAIN_BUS, values)
 
   def test_cancel_message(self):
@@ -124,10 +124,14 @@ class TestSubaruStockLongitudinalSafetyBase(TestSubaruSafetyBase):
     for cancel in [True, False]:
       self._generic_limit_safety_check(partial(self._cancel_msg, cancel), self.INACTIVE_GAS, self.INACTIVE_GAS, 0, 2**12, 1, self.INACTIVE_GAS, cancel)
 
+  def test_cancel_signal2(self):
+    for signal2 in range(8):
+      self.assertEqual(signal2 == 1, self._tx(self._cancel_msg(True, self.INACTIVE_GAS, signal2)), signal2)
+
   def test_epb_blocked_while_moving(self):
     self._rx(self._speed_msg(0))
     epb_msg = self.packer.make_can_msg_safety("ES_Distance", self.ALT_MAIN_BUS,
-                                              {"Cruise_Throttle": self.INACTIVE_GAS, "Cruise_Cancel": 1, "Cruise_EPB": 1})
+                                              {"Cruise_Throttle": self.INACTIVE_GAS, "Signal2": 1, "Cruise_Cancel": 1, "Cruise_EPB": 1})
     self.assertTrue(self._tx(epb_msg))
     self._rx(self._speed_msg(5))
     self.assertFalse(self._tx(epb_msg))
@@ -200,7 +204,8 @@ class TestSubaruLongitudinalSafetyBase(TestSubaruSafetyBase, common.Longitudinal
   def test_epb_blocked_while_moving(self):
     self.safety.set_controls_allowed(True)
     self._set_speed(0.)
-    epb_msg = self.packer.make_can_msg_safety("ES_Distance", self.ALT_MAIN_BUS, {"Cruise_Throttle": self.INACTIVE_GAS, "Cruise_EPB": 1})
+    epb_msg = self.packer.make_can_msg_safety("ES_Distance", self.ALT_MAIN_BUS,
+                                              {"Cruise_Throttle": self.INACTIVE_GAS, "Signal2": 1, "Cruise_EPB": 1})
     self.assertTrue(self._tx(epb_msg))
     self._set_speed(5.)
     self.assertFalse(self._tx(epb_msg))
@@ -208,12 +213,20 @@ class TestSubaruLongitudinalSafetyBase(TestSubaruSafetyBase, common.Longitudinal
   def test_rpm_safety_check(self):
     self._generic_limit_safety_check(self._send_rpm_msg, self.MIN_RPM, self.MAX_RPM, 0, self.MAX_POSSIBLE_RPM, 1)
 
+  def test_gas_signal2(self):
+    for controls_allowed in (False, True):
+      self.safety.set_controls_allowed(controls_allowed)
+      gases = (self.INACTIVE_GAS, self.MAX_GAS) if controls_allowed else (self.INACTIVE_GAS,)
+      for gas in gases:
+        for signal2 in range(8):
+          self.assertEqual(signal2 == 1, self._tx(self._send_gas_msg(gas, signal2)), (controls_allowed, gas, signal2))
+
   def _send_brake_msg(self, brake, aeb_status=0):
     values = {"Brake_Pressure": brake, "AEB_Status": aeb_status}
     return self.packer.make_can_msg_safety("ES_Brake", self.ALT_MAIN_BUS, values)
 
-  def _send_gas_msg(self, gas):
-    values = {"Cruise_Throttle": gas}
+  def _send_gas_msg(self, gas, signal2=1):
+    values = {"Cruise_Throttle": gas, "Signal2": signal2}
     return self.packer.make_can_msg_safety("ES_Distance", self.ALT_MAIN_BUS, values)
 
   def _send_rpm_msg(self, rpm):
@@ -744,6 +757,32 @@ class TestSubaruGen1AngleLongitudinalSafety(TestSubaruLongitudinalSafetyBase, Te
       self.assertTrue(self._rx(self._speed_msg(speed)))
 
 
+class TestSubaruEsDistance2SafetyBase(TestSubaruLongitudinalSafetyBase):
+  def test_distance_2_gas_limit(self):
+    self.safety.set_controls_allowed(True)
+    self._set_speed(0.)
+    for gas, allowed in ((self.MAX_GAS, True), (self.MAX_GAS + 1, False)):
+      msg = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": gas, "Signal2": 1})
+      self.assertEqual(allowed, self._tx(msg))
+    for signal2 in range(8):
+      msg = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": self.INACTIVE_GAS, "Signal2": signal2})
+      self.assertEqual(signal2 == 1, self._tx(msg), signal2)
+
+
+class TestSubaruGen1AngleLongitudinalEsDistance2Safety(TestSubaruEsDistance2SafetyBase, TestSubaruGen1AngleLongitudinalSafety):
+  FLAGS = TestSubaruGen1AngleLongitudinalSafety.FLAGS | SubaruSafetyFlags.ES_DISTANCE_2
+  SAFETY_PARAM = FLAGS
+  TX_MSGS = TestSubaruGen1AngleLongitudinalSafety.TX_MSGS + [[SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (*TestSubaruGen1AngleLongitudinalSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_MAIN_BUS], SubaruMsg.ES_Distance_2),
+                             SUBARU_CAM_BUS: TestSubaruGen1AngleLongitudinalSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_CAM_BUS]}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [*TestSubaruGen1AngleLongitudinalSafety.FWD_BLACKLISTED_ADDRS[SUBARU_CAM_BUS], SubaruMsg.ES_Distance_2],
+                           SUBARU_MAIN_BUS: TestSubaruGen1AngleLongitudinalSafety.FWD_BLACKLISTED_ADDRS[SUBARU_MAIN_BUS]}
+
+  def test_distance_2_angle_long_only(self):
+    self.assertEqual(self.safety.set_safety_hooks(CarParams.SafetyModel.subaru, SubaruSafetyFlags.LONG | SubaruSafetyFlags.ES_DISTANCE_2), 0)
+    self.assertEqual(SUBARU_MAIN_BUS, self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Distance_2))
+
+
 class TestSubaruGen2SwappedHarnessStockLongitudinalSafety(TestSubaruStockLongitudinalSafetyBase):
   SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.SWAPPED_HARNESS
   TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS]]
@@ -796,7 +835,7 @@ class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruGen2SwappedH
     return self.packer.make_can_msg_safety("ES_Status", SUBARU_CAM_BUS, values)
 
 
-class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruGen2SwappedHarnessAngleLongitudinalSafety):
+class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruEsDistance2SafetyBase, TestSubaruGen2SwappedHarnessAngleLongitudinalSafety):
   SAFETY_PARAM = TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.CAMERA_BRAKE
   TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS], [SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS], [SubaruMsg.ES_Status, SUBARU_MAIN_BUS],
              [SubaruMsg.Brake_Status, SUBARU_CAM_BUS], [SubaruMsg.Throttle, SUBARU_CAM_BUS]]
@@ -808,13 +847,6 @@ class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruGen2SwappedHarness
   @unittest.skip("openpilot sends no ES_Brake here")
   def test_brake_safety_check(self):
     pass
-
-  def test_distance_2_gas_limit(self):
-    self.safety.set_controls_allowed(True)
-    self._set_speed(0.)
-    for gas, allowed in ((self.MAX_GAS, True), (self.MAX_GAS + 1, False)):
-      msg = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": gas})
-      self.assertEqual(allowed, self._tx(msg))
 
 
 class TestSubaruSteeringPandaBase(TestSubaruSafetyBase):

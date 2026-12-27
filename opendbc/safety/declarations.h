@@ -397,6 +397,7 @@ typedef struct {
   bool subaru_turbo_gas;
   bool subaru_swapped_harness;
   bool subaru_camera_brake;
+  bool subaru_es_distance_2;
   bool subaru_steering_panda;
   bool subaru_steering_block;
   bool subaru_pg_reversed_driver_torque;

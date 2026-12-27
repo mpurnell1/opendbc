@@ -663,7 +663,7 @@ class TestSubaruLongHold(unittest.TestCase):
 
   FORESTER_MEASURED = {"THROTTLE_HOLD_BP", "THROTTLE_HOLD_V", "RPM_HOLD_BP", "RPM_HOLD_V",
                        "THROTTLE_GAIN_BP", "THROTTLE_GAIN_V", "THROTTLE_STEP_V", "ACCEL_MAX",
-                       "RPM_GAIN_UP_BP", "RPM_GAIN_UP_V", "THR_DECEL_V"}
+                       "RPM_GAIN_UP_BP", "RPM_GAIN_UP_V", "THR_DECEL_V", "THROTTLE_DECEL_FLOOR_V"}
 
   def test_forester_long_tables(self):
     forester, crosstrek = long_tune("SUBARU_FORESTER"), long_tune("SUBARU_IMPREZA_2020")
@@ -707,7 +707,7 @@ class TestSubaruLongHold(unittest.TestCase):
     ascent, crosstrek = long_tune("SUBARU_ASCENT"), long_tune("SUBARU_IMPREZA_2020")
     measured = {"THROTTLE_HOLD_BP", "THROTTLE_HOLD_V", "RPM_HOLD_BP", "RPM_HOLD_V", "THROTTLE_GAIN_BP", "THROTTLE_GAIN_V",
                 "THROTTLE_STEP_BP", "THROTTLE_STEP_V", "RPM_GAIN_UP_BP", "RPM_GAIN_UP_V", "THR_DECEL_V",
-                "THROTTLE_MAX_BP", "THROTTLE_MAX_V"}
+                "THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V", "THROTTLE_MAX_BP", "THROTTLE_MAX_V"}
     for key in measured:
       assert ascent[key] != crosstrek[key], key
     CP = interfaces["SUBARU_ASCENT"].get_params("SUBARU_ASCENT", dict.fromkeys(range(7), {}), [], alpha_long=True, is_release=False, docs=False)
@@ -726,7 +726,8 @@ class TestSubaruLongHold(unittest.TestCase):
 
   def test_forester_2022_long_tables(self):
     forester_2022, forester = long_tune("SUBARU_FORESTER_2022"), long_tune("SUBARU_FORESTER")
-    measured = {"THROTTLE_HOLD_V", "RPM_HOLD_V", "THROTTLE_GAIN_V", "RPM_GAIN_UP_V", "THR_DECEL_V"}
+    measured = {"THROTTLE_HOLD_V", "RPM_HOLD_V", "THROTTLE_GAIN_V", "RPM_GAIN_UP_V", "THR_DECEL_V",
+                "THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V"}
     for key in measured:
       assert forester_2022[key] != forester[key], key
       assert len(forester_2022[key]) == len(forester[key]), key
@@ -748,17 +749,20 @@ class TestSubaruLongHold(unittest.TestCase):
     for key in measured:
       assert outback[key] != forester[key], key
       assert len(outback[key]) == len(forester[key]), key
-    # Throttle finishes closing before hydraulic brake clears deadband at highway speed
-    for v_ego in (14.0, 20.0, 28.0):
-      hold = float(np.interp(v_ego, outback["THROTTLE_HOLD_BP"], outback["THROTTLE_HOLD_V"]))
-      floor_at = float(np.interp(v_ego, outback["THROTTLE_DECEL_FLOOR_BP"], outback["THROTTLE_DECEL_FLOOR_V"]))
-      decel = float(np.interp(v_ego, outback["THR_DECEL_BP"], outback["THR_DECEL_V"]))
-      for accel_ff in np.linspace(-1.2, -0.05, 50):
-        thr = max(CarControllerParams.THROTTLE_MIN, hold + accel_ff * (hold - CarControllerParams.THROTTLE_MIN) / floor_at)
-        closed = float(np.clip((hold - thr) / max(hold - CarControllerParams.THROTTLE_ENGINE_BRAKE, 1.0), 0.0, 1.0))
-        brake = float(np.interp(min(0.0, accel_ff - decel * closed), CarControllerParams.BRAKE_LOOKUP_BP, CarControllerParams.BRAKE_LOOKUP_V))
-        if brake >= outback["BRAKE_DEADBAND"]:
-          assert thr <= CarControllerParams.THROTTLE_MIN + 1.0, (v_ego, accel_ff, thr, brake)
+
+  def test_decel_floor_tables(self):
+    for name, tune in ((n, t) for n, t in vars(values).items() if n.endswith("_LONG") and isinstance(t, dict)):
+      bp, vals = tune["THROTTLE_DECEL_FLOOR_BP"], tune["THROTTLE_DECEL_FLOOR_V"]
+      assert len(bp) == len(vals) and bp == sorted(bp), name
+      assert min(tune["THROTTLE_HOLD_V"]) >= CarControllerParams.THROTTLE_ZERO_TORQUE + 10, name
+      brake_bp = tune.get("BRAKE_LOOKUP_BP", CarControllerParams.BRAKE_LOOKUP_BP)
+      brake_v = tune.get("BRAKE_LOOKUP_V", CarControllerParams.BRAKE_LOOKUP_V)
+      # Lowest floor must still close throttle before hydraulic brake clears deadband
+      assert np.interp(-vals[0], brake_bp, brake_v) < tune["BRAKE_DEADBAND"], name
+      for v in np.arange(5.0, 36.0, 0.5):
+        floor_at = float(np.interp(v, bp, vals))
+        thr_decel = float(np.interp(v, tune["THR_DECEL_BP"], tune["THR_DECEL_V"]))
+        assert floor_at <= max(vals[0], -thr_decel) + 1e-6, (name, v, floor_at, thr_decel)
 
   def test_pid_accel_limits(self):
     for car in LONG_TUNE:
@@ -1125,13 +1129,46 @@ class TestSubaruThrottleShapes(unittest.TestCase):
     tune = long_tune("SUBARU_FORESTER")
     v = 20.0
     hold = np.interp(v, tune["THROTTLE_HOLD_BP"], tune["THROTTLE_HOLD_V"])
+    floor_at = np.interp(v, tune["THROTTLE_DECEL_FLOOR_BP"], tune["THROTTLE_DECEL_FLOOR_V"])
     self._drive(ci, packer, parser, v, 0.0)
-    thr, brake = self._drive(ci, packer, parser, v, -0.5)
-    assert thr == int(round(hold - 0.5 / 0.7 * (hold - CarControllerParams.THROTTLE_MIN)))
+    thr, brake = self._drive(ci, packer, parser, v, -0.3)
+    assert thr == int(round(hold - 0.3 / floor_at * (hold - CarControllerParams.THROTTLE_ZERO_TORQUE)))
     assert brake == 0
-    assert self._drive(ci, packer, parser, v, -0.7)[0] == CarControllerParams.THROTTLE_MIN
+    assert self._drive(ci, packer, parser, v, -0.5)[0] == CarControllerParams.THROTTLE_MIN
     # below 8 m/s any deceleration at all closes it, as stock does
     assert self._drive(ci, packer, parser, 6.0, -0.2)[0] == CarControllerParams.THROTTLE_MIN
+
+  def test_decel_deadzone_snap(self):
+    ci, packer, parser = self._interface()
+    for v in (6.0, 12.0, 20.0, 28.0):
+      self._drive(ci, packer, parser, v, 0.0)
+      for accel in (-0.1, -0.3, -0.5, -0.7, -1.0, -2.0):
+        thr, brake = self._drive(ci, packer, parser, v, accel)
+        assert thr == CarControllerParams.THROTTLE_MIN or thr > CarControllerParams.THROTTLE_ZERO_TORQUE, (v, accel, thr)
+        if brake > 0:
+          assert thr == CarControllerParams.THROTTLE_MIN, (v, accel, brake, thr)
+
+  def test_standstill_launch_no_delay(self):
+    ci, packer, parser = self._interface()
+    self._drive(ci, packer, parser, 0.0, -2.0, steps=120)
+    assert ci.CC.crawl_floor >= 120.0
+    # Positive accel from a standstill must open throttle without waiting 0.39 s for crawl_floor to reach 0
+    frames = [CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1}))]
+    CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=1.5)).as_reader()
+    opened_while_crawling = False
+    for _ in range(80):
+      ci.update([(0, frames)])
+      ci.CS.out.vEgo = 0.0
+      _, sends = ci.apply(CC, 0)
+      sent = [CanData(addr, dat, 0) for addr, dat, bus in sends if addr in (0x220, 0x221) and bus == 0]
+      if sent:
+        parser.update([(0, sent)])
+        thr = int(parser.vl["ES_Distance"]["Cruise_Throttle"])
+        brake = int(parser.vl["ES_Brake"]["Brake_Pressure"])
+        if thr > CarControllerParams.THROTTLE_INACTIVE and brake > 0:
+          opened_while_crawling = True
+          break
+    assert opened_while_crawling
 
   def test_planner_floor_full_brake(self):
     ci, packer, parser = self._interface()
@@ -1274,6 +1311,24 @@ class TestSubaruEsDistanceSafetyFields(unittest.TestCase):
     self.assertEqual(parser.vl["ES_Distance"]["Cruise_EPB"], 0)
     self.assertEqual(parser.vl["ES_Distance"]["Cruise_Fault"], 0)
 
+  def test_global_es_distance_signal2(self):
+    from opendbc.car.subaru.subarucan import create_es_distance
+    packer = CANPacker("subaru_global_2017_generated")
+    parser = CANParser("subaru_global_2017_generated", [("ES_Distance", 20)], 0)
+    src = {s: 0 for s in ["CHECKSUM", "Signal1", "Cruise_Fault", "Cruise_Throttle", "Signal2", "Car_Follow",
+                          "Low_Speed_Follow", "Cruise_Soft_Disable", "Signal7", "Cruise_Brake_Active",
+                          "Distance_Swap", "Cruise_EPB", "Signal4", "Close_Distance", "Signal5",
+                          "Cruise_Cancel", "Cruise_Set", "Cruise_Resume", "Signal6"]}
+    frame = itertools.count()
+    for long_enabled, cancel in ((False, False), (False, True), (True, False), (True, True)):
+      for cam_signal2 in range(8):
+        src["Signal2"] = cam_signal2
+        addr, dat, _ = create_es_distance(packer, next(frame), src, 0, cancel, long_enabled=long_enabled, cruise_throttle=808)
+        parser.update([(0, [CanData(addr, dat, 0)])])
+        want = 1 if (long_enabled or cancel) else cam_signal2
+        self.assertEqual(parser.vl["ES_Distance"]["Signal2"], want, (long_enabled, cancel, cam_signal2))
+        self.assertEqual(dat[3] >> 5, want)
+
   def test_preglobal_cruise_fault_clear(self):
     from opendbc.car.subaru.subarucan import create_preglobal_es_distance
     packer = CANPacker("subaru_outback_2015_generated")
@@ -1344,3 +1399,42 @@ class TestSubaruGear(unittest.TestCase):
                       (GearShifter.neutral, self.NEUTRAL), (GearShifter.unknown, 0), (GearShifter.unknown, 200)):
       with self.subTest(gear=gear, raw=raw):
         self.assertEqual(self._gear_shifter(CAR.SUBARU_OUTBACK, raw), gear)
+
+
+class TestSubaruEsDistance2(unittest.TestCase):
+  def test_es_distance_2_replaced(self):
+    car = "SUBARU_FORESTER_2022"
+    fps_without = dict.fromkeys(range(7), {})
+    fps_with = {**fps_without, 2: {0x22c: 8}}
+    cp_without = interfaces[car].get_params(car, fps_without, [], alpha_long=True, is_release=False, docs=False)
+    assert not (cp_without.flags & SubaruFlags.ES_DISTANCE_2)
+    assert not (cp_without.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ES_DISTANCE_2)
+
+    cp_stock = interfaces[car].get_params(car, fps_with, [], alpha_long=False, is_release=False, docs=False)
+    assert cp_stock.flags & SubaruFlags.ES_DISTANCE_2
+    assert not (cp_stock.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ES_DISTANCE_2)
+
+    cp = interfaces[car].get_params(car, fps_with, [], alpha_long=True, is_release=False, docs=False)
+    assert cp.flags & SubaruFlags.ES_DISTANCE_2
+    assert cp.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ES_DISTANCE_2
+
+    ci, packer = interfaces[car](cp), CANPacker(DBC[car][Bus.pt])
+    frames = [
+      CanData(*packer.make_can_msg("ES_Distance", 2, {"Signal1": 0, "Signal2": 2, "Signal6": 0})),
+      CanData(*packer.make_can_msg("ES_Distance_2", 2, {"Signal1": 7, "Signal2": 2, "Signal4": 1, "Signal6": 18})),
+    ]
+    ci.update([(0, frames)])
+    ci.update([(0, frames)])
+    ci.CS.out.vEgo = 20.0
+    CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=0.5)).as_reader()
+    sent = {}
+    for _ in range(10):
+      _, sends = ci.apply(CC, 0)
+      for addr, dat, bus in sends:
+        if bus == 0 and addr in (0x221, 0x22c):
+          sent[addr] = dat
+    assert set(sent) == {0x221, 0x22c}
+    assert sent[0x221][2:4] == sent[0x22c][2:4]
+    assert (sent[0x221][3] >> 5) == 1 and (sent[0x22c][3] >> 5) == 1
+    assert (sent[0x22c][1] >> 4) & 0x7 == 7
+    assert (sent[0x22c][7] & 0xF8) == 0x90
