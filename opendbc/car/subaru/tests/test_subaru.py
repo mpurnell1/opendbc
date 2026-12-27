@@ -546,6 +546,26 @@ class TestSubaruSwappedHarness(unittest.TestCase):
     assert {int.from_bytes(s[a][2:4], "little") & 0x1FFF for s in sent[3:] for a in (0x221, 0x22c)} == {CarControllerParams.THROTTLE_MIN}
     assert int.from_bytes(sent[1][0x221][2:4], "little") & 0x1FFF > CarControllerParams.THROTTLE_INACTIVE
 
+  def test_swapped_harness_es_distance_2(self):
+    car = "SUBARU_CROSSTREK_2025"
+    unswapped = {**dict.fromkeys(range(7), {}), 2: {0x22b: 8, 0x22c: 8}}
+    cp_unswapped = interfaces[car].get_params(car, unswapped, [], alpha_long=True, is_release=False, docs=False)
+    assert not (cp_unswapped.flags & SubaruFlags.CAMERA_BRAKE)
+    assert not (cp_unswapped.safetyConfigs[0].safetyParam & SubaruSafetyFlags.CAMERA_BRAKE)
+
+    fingerprint = {**self.FINGERPRINT, 2: {0x22c: 8}}
+    CP = interfaces[car].get_params(car, fingerprint, [], alpha_long=True, is_release=False, docs=False)
+    assert CP.flags & SubaruFlags.ES_DISTANCE_2 and not (CP.flags & SubaruFlags.CAMERA_BRAKE)
+    assert CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ES_DISTANCE_2
+    assert not (CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.CAMERA_BRAKE)
+    ci = interfaces[car](CP)
+    CC = structs.CarControl(enabled=True, longActive=True).as_reader()
+    sent = set()
+    for _ in range(10):
+      ci.update([(0, [])])
+      sent |= {(addr, bus) for addr, _, bus in ci.apply(CC, 0)[1]}
+    assert sent == {(0x220, 0), (0x221, 0), (0x222, 0), (0x22c, 0), (0x13c, 2), (0x40, 2)}
+
   def test_camera_brake_release(self):
     fingerprint = {**self.FINGERPRINT, 2: {0x22b: 8}}
     car = "SUBARU_CROSSTREK_2025"

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import enum
+import itertools
 import unittest
 
 import numpy as np
@@ -782,6 +783,21 @@ class TestSubaruGen1AngleLongitudinalEsDistance2Safety(TestSubaruEsDistance2Safe
     self.assertEqual(self.safety.set_safety_hooks(CarParams.SafetyModel.subaru, SubaruSafetyFlags.LONG | SubaruSafetyFlags.ES_DISTANCE_2), 0)
     self.assertEqual(SUBARU_MAIN_BUS, self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Distance_2))
 
+  def test_fwd_matches_tx_msgs(self):
+    flags = (SubaruSafetyFlags.GEN2, SubaruSafetyFlags.LONG, SubaruSafetyFlags.LKAS_ANGLE,
+             SubaruSafetyFlags.ASCENT, SubaruSafetyFlags.SWAPPED_HARNESS, SubaruSafetyFlags.CAMERA_BRAKE,
+             SubaruSafetyFlags.TURBO_GAS, SubaruSafetyFlags.ES_DISTANCE_2, SubaruSafetyFlags.STEERING_PANDA)
+    msg_22c = self.packer.make_can_msg_safety("ES_Distance_2", SUBARU_MAIN_BUS, {"Cruise_Throttle": self.INACTIVE_GAS, "Signal2": 1})
+    msg_220 = self.packer.make_can_msg_safety("ES_Brake", SUBARU_MAIN_BUS, {"Brake_Pressure": 0})
+    for bits in itertools.product((0, 1), repeat=len(flags)):
+      param = sum(f.value for b, f in zip(bits, flags, strict=True) if b)
+      self.assertEqual(self.safety.set_safety_hooks(CarParams.SafetyModel.subaru, param), 0)
+      self.safety.init_tests()
+      self.safety.set_controls_allowed(True)
+      self.assertEqual(self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Distance_2) == -1, bool(self._tx(msg_22c)), param)
+      pt_on_alt = bool(param & SubaruSafetyFlags.GEN2) and not bool(param & SubaruSafetyFlags.SWAPPED_HARNESS)
+      if not pt_on_alt:
+        self.assertEqual(self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Brake) == -1, bool(self._tx(msg_220)), param)
 
 class TestSubaruGen2SwappedHarnessStockLongitudinalSafety(TestSubaruStockLongitudinalSafetyBase):
   SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.SWAPPED_HARNESS
@@ -835,6 +851,17 @@ class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruGen2SwappedH
     return self.packer.make_can_msg_safety("ES_Status", SUBARU_CAM_BUS, values)
 
 
+class TestSubaruGen2SwappedHarnessAngleEsDistance2Safety(TestSubaruEsDistance2SafetyBase, TestSubaruGen2SwappedHarnessAngleLongitudinalSafety):
+  SAFETY_PARAM = TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.ES_DISTANCE_2
+  TX_MSGS = TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.TX_MSGS + [[SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS]]
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (*TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_MAIN_BUS],
+                                               SubaruMsg.ES_Distance_2),
+                             SUBARU_CAM_BUS: TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.RELAY_MALFUNCTION_ADDRS[SUBARU_CAM_BUS]}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: [*TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.FWD_BLACKLISTED_ADDRS[SUBARU_CAM_BUS],
+                                            SubaruMsg.ES_Distance_2],
+                           SUBARU_MAIN_BUS: TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.FWD_BLACKLISTED_ADDRS[SUBARU_MAIN_BUS]}
+
+
 class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruEsDistance2SafetyBase, TestSubaruGen2SwappedHarnessAngleLongitudinalSafety):
   SAFETY_PARAM = TestSubaruGen2SwappedHarnessAngleLongitudinalSafety.SAFETY_PARAM | SubaruSafetyFlags.CAMERA_BRAKE
   TX_MSGS = [[SubaruMsg.ES_Distance, SUBARU_MAIN_BUS], [SubaruMsg.ES_Distance_2, SUBARU_MAIN_BUS], [SubaruMsg.ES_Status, SUBARU_MAIN_BUS],
@@ -847,6 +874,11 @@ class TestSubaruGen2SwappedHarnessCameraBrakeSafety(TestSubaruEsDistance2SafetyB
   @unittest.skip("openpilot sends no ES_Brake here")
   def test_brake_safety_check(self):
     pass
+
+  def test_camera_brake_swapped_only(self):
+    self.assertEqual(self.safety.set_safety_hooks(CarParams.SafetyModel.subaru, SubaruSafetyFlags.LONG | SubaruSafetyFlags.CAMERA_BRAKE), 0)
+    self.assertEqual(-1, self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Brake))
+    self.assertEqual(SUBARU_MAIN_BUS, self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Distance_2))
 
 
 class TestSubaruSteeringPandaBase(TestSubaruSafetyBase):
@@ -899,11 +931,7 @@ class TestSubaruGen2SteeringPandaTorqueSafety(TestSubaruSteeringPandaBase, TestS
     self.assertEqual(SUBARU_MAIN_BUS, self.safety.safety_fwd_hook(SUBARU_CAM_BUS, SubaruMsg.ES_Brake))
 
 
-class TestSubaruGen2SteeringPandaAngleSafety(TestSubaruSteeringPandaBase, TestSubaruGen2SwappedHarnessCameraBrakeSafety, TestSubaruAngleSafetyBase):
-  SAFETY_PARAM = TestSubaruGen2SwappedHarnessCameraBrakeSafety.SAFETY_PARAM | SubaruSafetyFlags.STEERING_PANDA
-  TX_MSGS = TestSubaruGen2SwappedHarnessCameraBrakeSafety.TX_MSGS + steering_panda_tx_msgs()
-  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen2SwappedHarnessCameraBrakeSafety.RELAY_MALFUNCTION_ADDRS,
-                             **TestSubaruSteeringPandaBase.TAP_RELAY_MALFUNCTION_ADDRS}
+class TestSubaruSteeringPandaAngleBase(TestSubaruSteeringPandaBase, TestSubaruAngleSafetyBase):
   ANGLE_CRUISE_BUS = SUBARU_CAM_BUS
 
   def _angle_cmd_msg(self, angle, enabled, increment_timer=True):
@@ -926,6 +954,20 @@ class TestSubaruGen2SteeringPandaAngleSafety(TestSubaruSteeringPandaBase, TestSu
   def test_torque_steering_refused(self):
     self.safety.set_controls_allowed(True)
     self.assertFalse(self._tx(self._to_car("ES_LKAS", {"LKAS_Output": 0, "LKAS_Request": 0})))
+
+
+class TestSubaruGen2SteeringPandaAngleSafety(TestSubaruSteeringPandaAngleBase, TestSubaruGen2SwappedHarnessCameraBrakeSafety):
+  SAFETY_PARAM = TestSubaruGen2SwappedHarnessCameraBrakeSafety.SAFETY_PARAM | SubaruSafetyFlags.STEERING_PANDA
+  TX_MSGS = TestSubaruGen2SwappedHarnessCameraBrakeSafety.TX_MSGS + steering_panda_tx_msgs()
+  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen2SwappedHarnessCameraBrakeSafety.RELAY_MALFUNCTION_ADDRS,
+                             **TestSubaruSteeringPandaBase.TAP_RELAY_MALFUNCTION_ADDRS}
+
+
+class TestSubaruGen2SteeringPandaAngleEsDistance2Safety(TestSubaruSteeringPandaAngleBase, TestSubaruGen2SwappedHarnessAngleEsDistance2Safety):
+  SAFETY_PARAM = TestSubaruGen2SwappedHarnessAngleEsDistance2Safety.SAFETY_PARAM | SubaruSafetyFlags.STEERING_PANDA
+  TX_MSGS = TestSubaruGen2SwappedHarnessAngleEsDistance2Safety.TX_MSGS + steering_panda_tx_msgs()
+  RELAY_MALFUNCTION_ADDRS = {**TestSubaruGen2SwappedHarnessAngleEsDistance2Safety.RELAY_MALFUNCTION_ADDRS,
+                             **TestSubaruSteeringPandaBase.TAP_RELAY_MALFUNCTION_ADDRS}
 
 
 class TestSubaruGen2SteeringPandaStockLongitudinalSafety(TestSubaruSteeringPandaBase, TestSubaruGen2SwappedHarnessStockLongitudinalSafety,
