@@ -558,7 +558,7 @@ class TestSubaruLongHold(unittest.TestCase):
 
   FORESTER_MEASURED = {"THROTTLE_HOLD_BP", "THROTTLE_HOLD_V", "RPM_HOLD_BP", "RPM_HOLD_V",
                        "THROTTLE_GAIN_BP", "THROTTLE_GAIN_V", "THROTTLE_STEP_V", "ACCEL_MAX",
-                       "RPM_GAIN_UP_BP", "RPM_GAIN_UP_V", "THR_DECEL_V"}
+                       "RPM_GAIN_UP_BP", "RPM_GAIN_UP_V", "THR_DECEL_V", "THROTTLE_DECEL_FLOOR_V"}
 
   def test_forester_long_tables(self):
     forester, crosstrek = long_tune("SUBARU_FORESTER"), long_tune("SUBARU_IMPREZA_2020")
@@ -602,7 +602,7 @@ class TestSubaruLongHold(unittest.TestCase):
     ascent, crosstrek = long_tune("SUBARU_ASCENT"), long_tune("SUBARU_IMPREZA_2020")
     measured = {"THROTTLE_HOLD_BP", "THROTTLE_HOLD_V", "RPM_HOLD_BP", "RPM_HOLD_V", "THROTTLE_GAIN_BP", "THROTTLE_GAIN_V",
                 "THROTTLE_STEP_BP", "THROTTLE_STEP_V", "RPM_GAIN_UP_BP", "RPM_GAIN_UP_V", "THR_DECEL_V",
-                "THROTTLE_MAX_BP", "THROTTLE_MAX_V"}
+                "THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V", "THROTTLE_MAX_BP", "THROTTLE_MAX_V"}
     for key in measured:
       assert ascent[key] != crosstrek[key], key
     CP = interfaces["SUBARU_ASCENT"].get_params("SUBARU_ASCENT", dict.fromkeys(range(7), {}), [], alpha_long=True, is_release=False, docs=False)
@@ -621,7 +621,8 @@ class TestSubaruLongHold(unittest.TestCase):
 
   def test_forester_2022_long_tables(self):
     forester_2022, forester = long_tune("SUBARU_FORESTER_2022"), long_tune("SUBARU_FORESTER")
-    measured = {"THROTTLE_HOLD_V", "RPM_HOLD_V", "THROTTLE_GAIN_V", "RPM_GAIN_UP_V", "THR_DECEL_V"}
+    measured = {"THROTTLE_HOLD_V", "RPM_HOLD_V", "THROTTLE_GAIN_V", "RPM_GAIN_UP_V", "THR_DECEL_V",
+                "THROTTLE_DECEL_FLOOR_BP", "THROTTLE_DECEL_FLOOR_V"}
     for key in measured:
       assert forester_2022[key] != forester[key], key
       assert len(forester_2022[key]) == len(forester[key]), key
@@ -636,6 +637,20 @@ class TestSubaruLongHold(unittest.TestCase):
         hold, step, gain, ceiling, ceiling_ahead = (float(np.interp(x, tune[key + "_BP"], tune[key + "_V"])) for key, x in points)
         accel = (min(max(ceiling, ceiling_ahead), tune.get("THROTTLE_MAX", CarControllerParams.THROTTLE_MAX)) - hold - step) / gain
         assert accel < 2.0, (name, v)
+
+  def test_decel_floor_tables(self):
+    for name, tune in ((n, t) for n, t in vars(values).items() if n.endswith("_LONG") and isinstance(t, dict)):
+      bp, vals = tune["THROTTLE_DECEL_FLOOR_BP"], tune["THROTTLE_DECEL_FLOOR_V"]
+      assert len(bp) == len(vals) and bp == sorted(bp), name
+      assert min(tune["THROTTLE_HOLD_V"]) >= CarControllerParams.THROTTLE_ZERO_TORQUE + 10, name
+      brake_bp = tune.get("BRAKE_LOOKUP_BP", CarControllerParams.BRAKE_LOOKUP_BP)
+      brake_v = tune.get("BRAKE_LOOKUP_V", CarControllerParams.BRAKE_LOOKUP_V)
+      # Lowest floor must still close throttle before hydraulic brake clears deadband
+      assert np.interp(-vals[0], brake_bp, brake_v) < tune["BRAKE_DEADBAND"], name
+      for v in np.arange(5.0, 36.0, 0.5):
+        floor_at = float(np.interp(v, bp, vals))
+        thr_decel = float(np.interp(v, tune["THR_DECEL_BP"], tune["THR_DECEL_V"]))
+        assert floor_at <= max(vals[0], -thr_decel) + 1e-6, (name, v, floor_at, thr_decel)
 
   def test_pid_accel_limits_signature(self):
     # controlsd calls get_pid_accel_limits(CP, CP_SP, v_ego, v_cruise); a commaai-shaped signature
@@ -1008,13 +1023,46 @@ class TestSubaruThrottleShapes(unittest.TestCase):
     tune = long_tune("SUBARU_FORESTER")
     v = 20.0
     hold = np.interp(v, tune["THROTTLE_HOLD_BP"], tune["THROTTLE_HOLD_V"])
+    floor_at = np.interp(v, tune["THROTTLE_DECEL_FLOOR_BP"], tune["THROTTLE_DECEL_FLOOR_V"])
     self._drive(ci, packer, parser, v, 0.0)
-    thr, brake = self._drive(ci, packer, parser, v, -0.5)
-    assert thr == int(round(hold - 0.5 / 0.7 * (hold - CarControllerParams.THROTTLE_MIN)))
+    thr, brake = self._drive(ci, packer, parser, v, -0.3)
+    assert thr == int(round(hold - 0.3 / floor_at * (hold - CarControllerParams.THROTTLE_ZERO_TORQUE)))
     assert brake == 0
-    assert self._drive(ci, packer, parser, v, -0.7)[0] == CarControllerParams.THROTTLE_MIN
+    assert self._drive(ci, packer, parser, v, -0.5)[0] == CarControllerParams.THROTTLE_MIN
     # below 8 m/s any deceleration at all closes it, as stock does
     assert self._drive(ci, packer, parser, 6.0, -0.2)[0] == CarControllerParams.THROTTLE_MIN
+
+  def test_decel_deadzone_snap(self):
+    ci, packer, parser = self._interface()
+    for v in (6.0, 12.0, 20.0, 28.0):
+      self._drive(ci, packer, parser, v, 0.0)
+      for accel in (-0.1, -0.3, -0.5, -0.7, -1.0, -2.0):
+        thr, brake = self._drive(ci, packer, parser, v, accel)
+        assert thr == CarControllerParams.THROTTLE_MIN or thr > CarControllerParams.THROTTLE_ZERO_TORQUE, (v, accel, thr)
+        if brake > 0:
+          assert thr == CarControllerParams.THROTTLE_MIN, (v, accel, brake, thr)
+
+  def test_standstill_launch_no_delay(self):
+    ci, packer, parser = self._interface()
+    self._drive(ci, packer, parser, 0.0, -2.0, steps=120)
+    assert ci.CC.crawl_floor >= 120.0
+    # Positive accel from a standstill must open throttle without waiting 0.39 s for crawl_floor to reach 0
+    frames = [CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1}))]
+    CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=1.5)).as_reader()
+    opened_while_crawling = False
+    for _ in range(80):
+      ci.update([(0, frames)])
+      ci.CS.out.vEgo = 0.0
+      _, sends = ci.apply(CC, structs.CarControlSP(), 0)
+      sent = [CanData(addr, dat, 0) for addr, dat, bus in sends if addr in (0x220, 0x221) and bus == 0]
+      if sent:
+        parser.update([(0, sent)])
+        thr = int(parser.vl["ES_Distance"]["Cruise_Throttle"])
+        brake = int(parser.vl["ES_Brake"]["Brake_Pressure"])
+        if thr > CarControllerParams.THROTTLE_INACTIVE and brake > 0:
+          opened_while_crawling = True
+          break
+    assert opened_while_crawling
 
   def test_planner_floor_full_brake(self):
     ci, packer, parser = self._interface()
