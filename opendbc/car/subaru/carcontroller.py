@@ -432,6 +432,10 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
           can_sends.append(subarucan.create_es_distance(self.packer, self.frame // 5, CS.es_distance_msg, bus, pcm_cancel_cmd,
                                                         self.CP.openpilotLongitudinalControl, cruise_brake > 0 or self.stock_aeb,
                                                         cruise_throttle, CS.brake_lights, camera_stopped))
+          if self.CP.flags & SubaruFlags.ES_DISTANCE_2:
+            can_sends.append(subarucan.create_es_distance(self.packer, self.frame // 5, CS.es_distance_2_msg, bus, pcm_cancel_cmd,
+                                                          self.CP.openpilotLongitudinalControl, cruise_brake > 0 or self.stock_aeb,
+                                                          cruise_throttle, CS.brake_lights, camera_stopped, "ES_Distance_2"))
       else:
         if pcm_cancel_cmd:
           if not (self.CP.flags & SubaruFlags.HYBRID):

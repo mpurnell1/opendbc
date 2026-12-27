@@ -1352,3 +1352,43 @@ class TestSubaruForesterLkasButton(unittest.TestCase):
         self.assertEqual(step(300, 1 - initial), [(ButtonType.lkas, True)])
         self.assertEqual(step(400, 1 - initial), [])
         self.assertEqual(step(500, initial), [(ButtonType.lkas, True)])
+
+
+class TestSubaruEsDistance2(unittest.TestCase):
+  def test_es_distance_2_replaced(self):
+    car = "SUBARU_FORESTER_2022"
+    fps_without = dict.fromkeys(range(7), {})
+    fps_with = {**fps_without, 2: {0x22c: 8}}
+    cp_without = interfaces[car].get_params(car, fps_without, [], alpha_long=True, is_release=False, docs=False)
+    assert not (cp_without.flags & SubaruFlags.ES_DISTANCE_2)
+    assert not (cp_without.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ES_DISTANCE_2)
+
+    cp_stock = interfaces[car].get_params(car, fps_with, [], alpha_long=False, is_release=False, docs=False)
+    assert cp_stock.flags & SubaruFlags.ES_DISTANCE_2
+    assert not (cp_stock.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ES_DISTANCE_2)
+
+    cp = interfaces[car].get_params(car, fps_with, [], alpha_long=True, is_release=False, docs=False)
+    assert cp.flags & SubaruFlags.ES_DISTANCE_2
+    assert cp.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ES_DISTANCE_2
+
+    cp_sp = interfaces[car].get_params_sp(cp, car, fps_with, [], alpha_long=True, is_release_sp=False, docs=False)
+    ci, packer = interfaces[car](cp, cp_sp), CANPacker(DBC[car][Bus.pt])
+    frames = [
+      CanData(*packer.make_can_msg("ES_Distance", 2, {"Signal1": 0, "Signal2": 2, "Signal6": 0})),
+      CanData(*packer.make_can_msg("ES_Distance_2", 2, {"Signal1": 7, "Signal2": 2, "Signal4": 1, "Signal6": 18})),
+    ]
+    ci.update([(0, frames)])
+    ci.update([(0, frames)])
+    ci.CS.out.vEgo = 20.0
+    CC = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=0.5)).as_reader()
+    sent = {}
+    for _ in range(10):
+      _, sends = ci.apply(CC, structs.CarControlSP(), 0)
+      for addr, dat, bus in sends:
+        if bus == 0 and addr in (0x221, 0x22c):
+          sent[addr] = dat
+    assert set(sent) == {0x221, 0x22c}
+    assert sent[0x221][2:4] == sent[0x22c][2:4]
+    assert (sent[0x221][3] >> 5) == 1 and (sent[0x22c][3] >> 5) == 1
+    assert (sent[0x22c][1] >> 4) & 0x7 == 7
+    assert (sent[0x22c][7] & 0xF8) == 0x90

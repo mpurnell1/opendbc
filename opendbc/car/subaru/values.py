@@ -251,6 +251,7 @@ class SubaruSafetyFlags(IntFlag):
   ASCENT = 32
   PREGLOBAL_ENGINE_H6 = 256
   PREGLOBAL_LKAS_BUTTON = 1024
+  ES_DISTANCE_2 = 2048
 
 
 class SubaruFlags(IntFlag):
@@ -260,6 +261,7 @@ class SubaruFlags(IntFlag):
   HAS_BSM = 128  # blind spot monitoring
   ENGINE_H6 = 256  # the 3.6 flat-six, from the engine firmware
   ENGINE_25 = 4096  # FB25D 2.5L on 2020-23 Crosstrek/Impreza, from engine firmware byte 1 == 0x22
+  ES_DISTANCE_2 = 8192  # camera sends ES_Distance_2 (0x22C), which the ECM obeys over 0x221
 
   # Static flags
   GLOBAL_GEN2 = 4
