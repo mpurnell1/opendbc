@@ -1095,6 +1095,24 @@ class TestSubaruEsDistanceSafetyFields(unittest.TestCase):
     self.assertEqual(parser.vl["ES_Distance"]["Cruise_EPB"], 0)
     self.assertEqual(parser.vl["ES_Distance"]["Cruise_Fault"], 0)
 
+  def test_global_es_distance_signal2(self):
+    from opendbc.car.subaru.subarucan import create_es_distance
+    packer = CANPacker("subaru_global_2017_generated")
+    parser = CANParser("subaru_global_2017_generated", [("ES_Distance", 20)], 0)
+    src = {s: 0 for s in ["CHECKSUM", "Signal1", "Cruise_Fault", "Cruise_Throttle", "Signal2", "Car_Follow",
+                          "Low_Speed_Follow", "Cruise_Soft_Disable", "Signal7", "Cruise_Brake_Active",
+                          "Distance_Swap", "Cruise_EPB", "Signal4", "Close_Distance", "Signal5",
+                          "Cruise_Cancel", "Cruise_Set", "Cruise_Resume", "Signal6"]}
+    frame = itertools.count()
+    for long_enabled, cancel in ((False, False), (False, True), (True, False), (True, True)):
+      for cam_signal2 in range(8):
+        src["Signal2"] = cam_signal2
+        addr, dat, _ = create_es_distance(packer, next(frame), src, 0, cancel, long_enabled=long_enabled, cruise_throttle=808)
+        parser.update([(0, [CanData(addr, dat, 0)])])
+        want = 1 if (long_enabled or cancel) else cam_signal2
+        self.assertEqual(parser.vl["ES_Distance"]["Signal2"], want, (long_enabled, cancel, cam_signal2))
+        self.assertEqual(dat[3] >> 5, want)
+
   def test_preglobal_cruise_fault_clear(self):
     from opendbc.car.subaru.subarucan import create_preglobal_es_distance
     packer = CANPacker("subaru_outback_2015_generated")
