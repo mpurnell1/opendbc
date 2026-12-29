@@ -28,6 +28,10 @@ MAX_STEER_RATE_FRAMES = 7  # tx control frames needed before torque can be cut
 # a backstop against a bad pose estimate; it also trims grades steeper than about 9 deg.
 GRADE_FF_GAIN = 1.0
 GRADE_FF_MAX = 1.5  # m/s^2
+# The logged pitch carries the device's mount angle, up to 0.35 m/s^2 of grade; the car's G sensor does not.
+GRADE_OFFSET_RC = [5.0, 30.0]  # s, the first value while there is little driving to average
+GRADE_OFFSET_MIN_SPEED = 5.0  # m/s
+GRADE_OFFSET_MAX = 0.6  # m/s^2
 # How far above ACCEL_MIN the brake blends toward BRAKE_MAX: narrow enough that the law commands more
 # than the blend until the last 0.1 m/s^2, so only a request at the floor changes.
 FULL_BRAKE_SPAN = 0.5  # m/s^2
@@ -79,6 +83,8 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
 
     # Raw pitch is noisy enough to chatter the throttle; grade changes slowly.
     self.pitch = FirstOrderFilter(0.0, 0.5, DT_CTRL)
+    self.grade_offset = FirstOrderFilter(0.0, GRADE_OFFSET_RC[0], DT_CTRL)
+    self.grade_offset_time = 0.0
 
     self.accel_last = 0.0
     self.rpm_last = None
@@ -130,7 +136,13 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
     # Same as toyota/carcontroller.py.
     if len(CC.orientationNED) == 3:
       self.pitch.update(CC.orientationNED[1])
-    accel_grade = float(np.clip(GRADE_FF_GAIN * math.sin(self.pitch.x) * ACCELERATION_DUE_TO_GRAVITY,
+      if self.p.GRADE_FROM_G_SENSOR and CS.out.vEgo > GRADE_OFFSET_MIN_SPEED:
+        self.grade_offset_time += DT_CTRL
+        self.grade_offset.update_alpha(min(max(self.grade_offset_time, GRADE_OFFSET_RC[0]), GRADE_OFFSET_RC[1]))
+        car_grade = CS.longitudinal_g - CS.out.aEgo
+        self.grade_offset.update(math.sin(self.pitch.x) * ACCELERATION_DUE_TO_GRAVITY - car_grade)
+    grade_offset = float(np.clip(self.grade_offset.x, -GRADE_OFFSET_MAX, GRADE_OFFSET_MAX))
+    accel_grade = float(np.clip(GRADE_FF_GAIN * (math.sin(self.pitch.x) * ACCELERATION_DUE_TO_GRAVITY - grade_offset),
                                 -GRADE_FF_MAX, GRADE_FF_MAX))
 
     if hud_control.leadVisible:
