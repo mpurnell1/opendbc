@@ -136,11 +136,15 @@ _CROSSTREK_LONG: dict = {
   "STOP_ACCEL": -2.0,                   # m/s^2
   "THROTTLE_MAX_BP": [0.0, 2.35, 4.0, 5.35, 15.8, 26.25, 36.0],  # m/s
   "THROTTLE_MAX_V": [2618, 2752, 2781, 2937, 3556, 4100, 4100],
+  # Tables fitted against the car's G sensor need the grade it reads; the others carry the mount angle of the device
+  # they were fitted on.
+  "GRADE_FROM_G_SENSOR": False,
 }
 
 
 class CarControllerParams:
   ACCEL_MAX: float
+  GRADE_FROM_G_SENSOR: bool
   THROTTLE_MAX_BP: list[float]
   THROTTLE_MAX_V: list[float]
   THROTTLE_HOLD_BP: list[float]
@@ -585,6 +589,7 @@ _FORESTER_2022_LONG: dict = {
 # FA24F) holds ~300 more throttle and ~200 less RPM there, and takes the Ascent's ceiling under TURBO_GAS.
 _OUTBACK_GEN2_LONG: dict = {
   **_FORESTER_LONG,
+  "GRADE_FROM_G_SENSOR": True,
   "THROTTLE_HOLD_V": [1818, 1938, 1993, 2075, 2188, 2271, 2346, 2456, 2560, 2650, 2740, 2770, 2780, 2890, 2960, 3184, 3225],
   "RPM_HOLD_V": [600, 1250, 1264, 1277, 1295, 1326, 1339, 1398, 1445, 1592, 1729, 1796, 1864, 1987, 2105, 2482, 2774],
   "THROTTLE_GAIN_V": [480, 615, 600, 895, 850, 900],
@@ -596,6 +601,7 @@ _OUTBACK_GEN2_LONG: dict = {
 
 _OUTBACK_GEN2_XT_LONG: dict = {
   **_FORESTER_LONG,
+  "GRADE_FROM_G_SENSOR": True,
   "THROTTLE_HOLD_V": [1818, 2120, 2160, 2200, 2275, 2510, 2540, 2665, 2850, 2870, 3010, 3025, 3040, 3160, 3265, 3550, 3725],
   "RPM_HOLD_V": [600, 1080, 1095, 1105, 1110, 1173, 1183, 1214, 1292, 1450, 1553, 1566, 1673, 1776, 1881, 2053, 2161],
   "THROTTLE_MAX": 5000,

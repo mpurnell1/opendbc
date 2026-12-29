@@ -3,7 +3,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.subaru.values import DBC, CanBus, SubaruFlags, subaru_bus_config
+from opendbc.car.subaru.values import DBC, CanBus, SubaruFlags, long_tune, subaru_bus_config
 from opendbc.car import CanSignalRateCalculator
 
 
@@ -36,6 +36,7 @@ class CarState(CarStateBase):
     self.relay_msgs = {}
     self.steering_panda_blocking = False
     self.steering_panda_fw_build = 0
+    self.longitudinal_g = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -190,6 +191,8 @@ class CarState(CarStateBase):
 
     if not (self.CP.flags & SubaruFlags.HYBRID):
       self.es_distance_msg = copy.copy(cp_es_distance.vl["ES_Distance"])
+    if self.CP.openpilotLongitudinalControl and long_tune(self.CP.carFingerprint, self.CP.flags)["GRADE_FROM_G_SENSOR"]:
+      self.longitudinal_g = cp_pt.vl["G_Sensor"]["Longitudinal"]
     if self.CP.flags & (SubaruFlags.CAMERA_BRAKE | SubaruFlags.ES_DISTANCE_2):
       self.es_distance_2_msg = copy.copy(cp_es_brake.vl["ES_Distance_2"])
 

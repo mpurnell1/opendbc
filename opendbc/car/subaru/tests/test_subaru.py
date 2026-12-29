@@ -3,7 +3,7 @@ import math
 import unittest
 
 from opendbc.can import CANPacker, CANParser
-from opendbc.car import Bus, DT_CTRL
+from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.subaru.carstate import HIGH_ANGLE_CUT_DEG, HIGH_ANGLE_GATE_SPEED_KPH, HIGH_ANGLE_HANDS_ON_TORQUE, HIGH_ANGLE_RESTORE_DEG
@@ -16,7 +16,7 @@ from opendbc.car.subaru.values import DBC, LONG_TUNE, OUTBACK_H6_ENGINE_FW, CarC
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 import numpy as np
 from opendbc.car.lateral import MAX_LATERAL_ACCEL
-from opendbc.car.subaru.carcontroller import CAMERA_RELEASE_HOLD, CAMERA_RELEASE_RATE, get_safety_CP
+from opendbc.car.subaru.carcontroller import CAMERA_RELEASE_HOLD, CAMERA_RELEASE_RATE, GRADE_OFFSET_MAX, get_safety_CP
 from opendbc.car.subaru.carstate import CarState
 from opendbc.car.subaru.interface import CarInterface
 from opendbc.car.subaru.values import CAR
@@ -1198,6 +1198,40 @@ class TestSubaruThrottleShapes(unittest.TestCase):
     assert thr == CarControllerParams.THROTTLE_MIN
     assert 0 < brake < CarControllerParams.BRAKE_MAX
     assert self._drive(ci, packer, parser, v, CarControllerParams.ACCEL_MIN, steps=400)[1] == CarControllerParams.BRAKE_MAX
+
+
+class TestSubaruGradeOffset(unittest.TestCase):
+  MOUNT, GRADE = 0.3, 0.5  # m/s^2
+
+  def _throttle(self, longitudinal_g, seconds):
+    car = "SUBARU_OUTBACK"
+    fingerprints = {**dict.fromkeys(range(7), {}), 1: {0x119: 8}}
+    CP = interfaces[car].get_params(car, fingerprints, [], alpha_long=True, is_release=False, docs=False)
+    CP_SP = interfaces[car].get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
+    ci, packer = interfaces[car](CP, CP_SP), CANPacker(DBC[car][Bus.pt])
+    parser = CANParser(DBC[car][Bus.pt], [("ES_Distance", 20)], 0)
+    ci.update([(0, [])])
+    ci.update([(0, [CanData(*packer.make_can_msg("G_Sensor", 0, {"Longitudinal": longitudinal_g}))])])
+    ci.CS.out.vEgo = 20.0
+    pitch = math.asin((self.MOUNT + self.GRADE) / ACCELERATION_DUE_TO_GRAVITY)
+    CC = structs.CarControl(enabled=True, longActive=True, orientationNED=[0.0, pitch, 0.0]).as_reader()
+    sent = []
+    for _ in range(int(seconds / DT_CTRL)):
+      _, sends = ci.apply(CC, structs.CarControlSP(), 0)
+      sent += [CanData(addr, dat, 0) for addr, dat, bus in sends if addr == 0x221 and bus == 0]
+    parser.update([(0, sent)])
+    tune = long_tune(car)
+    hold, gain = (np.interp(20.0, tune[f"THROTTLE_{k}_BP"], tune[f"THROTTLE_{k}_V"]) for k in ("HOLD", "GAIN"))
+    return (parser.vl["ES_Distance"]["Cruise_Throttle"] - hold) / gain
+
+  def test_mount_angle_removed(self):
+    self.assertAlmostEqual(self._throttle(self.GRADE, 120), self.GRADE, delta=0.03)
+
+  def test_level_mount_kept(self):
+    self.assertAlmostEqual(self._throttle(self.GRADE + self.MOUNT, 120), self.GRADE + self.MOUNT, delta=0.03)
+
+  def test_offset_limit(self):
+    self.assertAlmostEqual(self._throttle(-3.0, 120), self.GRADE + self.MOUNT - GRADE_OFFSET_MAX, delta=0.03)
 
 
 class TestSubaruAngleLimits(unittest.TestCase):
