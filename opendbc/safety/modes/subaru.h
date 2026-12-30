@@ -108,8 +108,13 @@
   {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 // angle LKAS cars report cruise in the camera's ES_Status: on the alt bus on gen2, on the camera's side of the relay otherwise
+// and leave CruiseControl's main switch at zero, so that comes from the camera's ES_DashStatus
+#define SUBARU_CRUISE_MAIN_RX_CHECK(dash_msg, dash_bus) \
+  {.msg = {{(dash_msg),                 (dash_bus),      8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+
 #define SUBARU_LKAS_ANGLE_RX_CHECKS(alt_bus, cruise_bus) \
   SUBARU_COMMON_RX_CHECKS(alt_bus, MSG_SUBARU_ES_Status, cruise_bus) \
+  SUBARU_CRUISE_MAIN_RX_CHECK(MSG_SUBARU_ES_DashStatus, SUBARU_CAM_BUS) \
   {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_MAIN_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 #define SUBARU_LKAS_ANGLE_LONG_RX_CHECKS(alt_bus, cruise_bus) \
@@ -213,6 +218,10 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
   if (safety_setup.subaru_lkas_angle && msg_matches(msg, MSG_SUBARU_ES_Status, angle_cruise_bus)) {
     bool cruise_engaged = GET_BIT(msg, 29U);
     pcm_cruise_check(cruise_engaged);
+  }
+  const unsigned int dash_msg = safety_setup.subaru_steering_panda ? (SUBARU_STEERING_PANDA_COPY | MSG_SUBARU_ES_DashStatus) : MSG_SUBARU_ES_DashStatus;
+  if (safety_setup.subaru_lkas_angle && msg_matches(msg, dash_msg, lkas_state_bus)) {
+    safety.acc_main_on = GET_BIT(msg, 49U);
   }
   if (!safety_setup.subaru_lkas_angle && msg_matches(msg, MSG_SUBARU_CruiseControl, alt_main_bus)) {
     bool cruise_engaged = GET_BIT(msg, 41U);
@@ -583,11 +592,13 @@ static safety_config subaru_init(uint16_t param) {
     if (safety_setup.subaru_lkas_angle) {
       static const RxCheck subaru_swapped_harness_angle_rx_checks[] = {
         SUBARU_RX_CHECKS(SUBARU_ALT_BUS, MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_ES_Status, SUBARU_CAM_BUS)
+        SUBARU_CRUISE_MAIN_RX_CHECK(MSG_SUBARU_ES_DashStatus, SUBARU_ALT_BUS)
         {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_ALT_BUS,  8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
         {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
       };
       static const RxCheck subaru_steering_panda_angle_rx_checks[] = {
         SUBARU_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_STEERING_PANDA_COPY | MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_ES_Status, SUBARU_CAM_BUS)
+        SUBARU_CRUISE_MAIN_RX_CHECK(SUBARU_STEERING_PANDA_COPY | MSG_SUBARU_ES_DashStatus, SUBARU_ALT_BUS)
         {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_ALT_BUS,  8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
         {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
       };

@@ -143,6 +143,22 @@ class TestSubaruSafetyBase(common.CarSafetyTest):
       self.assertFalse(self.safety.get_controls_allowed_lateral())
 
 
+class TestSubaruAngleCruiseMainBase(TestSubaruSafetyBase):
+  """The 2023 and later cars leave CruiseControl's Cruise_On at zero; the camera's dash message has the main switch."""
+  CAMERA_DASH: tuple[str, int] = ("ES_DashStatus", SUBARU_CAM_BUS)
+
+  def test_mads_with_cruise_main(self):
+    for enable_mads in (True, False):
+      with self.subTest(enable_mads=enable_mads):
+        self.safety.set_mads_params(enable_mads, False, False)
+        for main in (False, True, False, True):
+          self.assertTrue(self._rx(self.packer.make_can_msg_safety(*self.CAMERA_DASH, {"Cruise_On": main})))
+          self.assertEqual(enable_mads and main, self.safety.get_controls_allowed_lateral())
+          self._rx(self.packer.make_can_msg_safety("CruiseControl", self.ALT_MAIN_BUS, {"Cruise_On": 0}))
+          self.assertEqual(enable_mads and main, self.safety.get_controls_allowed_lateral())
+        self.assertFalse(self.safety.get_controls_allowed())
+
+
 class TestSubaruStockLongitudinalSafetyBase(TestSubaruSafetyBase):
   def _cancel_msg(self, cancel, cruise_throttle=0, signal2=1):
     values = {"Cruise_Cancel": cancel, "Cruise_Throttle": cruise_throttle, "Signal2": signal2}
@@ -602,7 +618,7 @@ class TestSubaruGen2LongitudinalSafety(TestSubaruLongitudinalSafetyBase, TestSub
       self.assertFalse(self._tx(self._es_uds_msg(msg)))
 
 
-class TestSubaruAngleSafetyBase(TestSubaruSafetyBase, common.AngleSteeringSafetyTest):
+class TestSubaruAngleSafetyBase(TestSubaruAngleCruiseMainBase, common.AngleSteeringSafetyTest):
   ANGLE_CRUISE_BUS: int
   FLAGS: int = 0
   STEER_ANGLE_MAX = 190
@@ -883,11 +899,12 @@ class TestSubaruGen2SwappedHarnessTurboGasSafety(TestSubaruGen2SwappedHarnessLon
   ABSOLUTE_MAX_GAS = long_tune(CAR.SUBARU_ASCENT)["THROTTLE_MAX"]
 
 
-class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruGen2SwappedHarnessLongitudinalSafety):
+class TestSubaruGen2SwappedHarnessAngleLongitudinalSafety(TestSubaruAngleCruiseMainBase, TestSubaruGen2SwappedHarnessLongitudinalSafety):
+  CAMERA_DASH = ("ES_DashStatus", SUBARU_ALT_BUS)
   SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LONG | SubaruSafetyFlags.SWAPPED_HARNESS | SubaruSafetyFlags.LKAS_ANGLE
   RX_CHECK_MSGS = (("Throttle", SUBARU_MAIN_BUS), ("Steering_Torque", SUBARU_ALT_BUS), ("Wheel_Speeds", SUBARU_MAIN_BUS),
                    ("Brake_Status", SUBARU_MAIN_BUS), ("ES_Status", SUBARU_CAM_BUS), ("ES_LKAS_State", SUBARU_ALT_BUS),
-                   ("Steering_2", SUBARU_ALT_BUS), ("ES_Brake", SUBARU_CAM_BUS))
+                   ("ES_DashStatus", SUBARU_ALT_BUS), ("Steering_2", SUBARU_ALT_BUS), ("ES_Brake", SUBARU_CAM_BUS))
 
   def _pcm_status_msg(self, enable):
     values = {"Cruise_Activated": enable}
@@ -936,7 +953,8 @@ class TestSubaruSteeringPandaBase(TestSubaruSafetyBase):
     return self.packer.make_can_msg_safety("ES_Cam_LKAS_State", SUBARU_ALT_BUS, {"LKAS_Dash_State": 2 if lkas_pressed else lkas_hud})
 
   def _car_frame(self, name, bus, values):
-    return self.packer.make_can_msg_safety("ES_Cam_LKAS_State" if name == "ES_LKAS_State" else name, bus, values)
+    copies = {"ES_LKAS_State": "ES_Cam_LKAS_State", "ES_DashStatus": "ES_Cam_DashStatus"}
+    return self.packer.make_can_msg_safety(copies.get(name, name), bus, values)
 
   def _torque_driver_msg(self, torque):
     return self.packer.make_can_msg_safety("Steering_Torque", SUBARU_ALT_BUS, {"Steer_Torque_Sensor": torque})
@@ -978,6 +996,7 @@ class TestSubaruGen2SteeringPandaTorqueSafety(TestSubaruSteeringPandaBase, TestS
 
 
 class TestSubaruSteeringPandaAngleBase(TestSubaruSteeringPandaBase, TestSubaruAngleSafetyBase):
+  CAMERA_DASH = ("ES_Cam_DashStatus", SUBARU_ALT_BUS)
   ANGLE_CRUISE_BUS = SUBARU_CAM_BUS
 
   def _angle_cmd_msg(self, angle, enabled, increment_timer=True):
