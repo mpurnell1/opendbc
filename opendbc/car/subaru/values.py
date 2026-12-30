@@ -54,6 +54,7 @@ _CROSSTREK_LONG: dict = {
   "THROTTLE_STEP_BP": [3.0, 5.5, 8.0, 11.0, 15.5],  # m/s
   "THROTTLE_STEP_V": [225, 160, 100, 55, 0],  # counts, reached once the request passes THROTTLE_STEP_FULL_AT
   # Throttle reaches zero torque (1808) before hydraulic brake engages, matched to -THR_DECEL.
+  "THROTTLE_CLOSED": 1808,  # counts the deceleration law treats as a closed throttle: THROTTLE_ZERO_TORQUE
   "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
   "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.40, 0.44, 0.44, 0.52, 0.55, 0.62],  # m/s^2 at which the throttle reaches zero torque
   # Fraction of the throttle-above-idle kept while a deceleration is requested. Below about 1 m/s
@@ -149,6 +150,7 @@ class CarControllerParams:
   THROTTLE_GAIN_V: list[float]
   THROTTLE_STEP_BP: list[float]
   THROTTLE_STEP_V: list[float]
+  THROTTLE_CLOSED: int
   THROTTLE_DECEL_FLOOR_BP: list[float]
   THROTTLE_DECEL_FLOOR_V: list[float]
   THR_DECEL_CUT_BP: list[float]
@@ -466,6 +468,14 @@ _FORESTER_LONG: dict = {
   "THROTTLE_MAX_V": [2618, 3402, 3402, 3432, 3626, 3784, 4100, 4100],
 }
 
+# The 2019-21 Forester keeps the throttle law its road miles are on; the cars below inherit _FORESTER_LONG.
+_FORESTER_2019_LONG: dict = {
+  **_FORESTER_LONG,
+  "THROTTLE_CLOSED": 808,
+  "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 11.0],  # m/s
+  "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.7],
+}
+
 # Stock EyeSight's own commands. From 8 to 21 m/s the throttle hold, its gain and the closed-throttle
 # deceleration are grade corrected, from a 2020 Ascent's stock drive: the 2.4 turbo holds speed on a
 # nearly flat 2100 to 2300 counts and barely engine-brakes with the throttle closed (-0.05 to -0.15 m/s^2
@@ -609,7 +619,7 @@ _OUTBACK_25_LONG: dict = {
 LONG_TUNE: dict = {
   CAR.SUBARU_IMPREZA_2020: dict(_CROSSTREK_LONG),   # 2.0L default; 2.5L selected via ENGINE_25
   CAR.SUBARU_IMPREZA:      dict(_IMPREZA_LONG),
-  CAR.SUBARU_FORESTER:     dict(_FORESTER_LONG),    # hold pair measured, 2021 Forester; the rest inherited
+  CAR.SUBARU_FORESTER:     dict(_FORESTER_2019_LONG),    # hold pair measured, 2021 Forester; the rest inherited
   CAR.SUBARU_ASCENT:       dict(_ASCENT_LONG),      # hold, gains, step and coastdown measured; the rest inherited
   CAR.SUBARU_OUTBACK_PREGLOBAL_2018: dict(_OUTBACK_25_LONG),  # 3.6R selects _OUTBACK_H6_LONG in long_tune()
   # UNMEASURED - inherited: the pre-global port as the 2018-19 Outback drives it
