@@ -349,11 +349,12 @@ class TestSubaruCameraSoftDisable(unittest.TestCase):
     CP_SP = CarInterface.get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
     return CarInterface(CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt]), CANParser(DBC[CP.carFingerprint][Bus.pt], [("ES_Distance", 20)], 0)
 
-  def _distance(self, ci, packer, parser, soft_disable, lights=0, fault=0, stopped=0, speed=50):
+  def _distance(self, ci, packer, parser, soft_disable, lights=0, fault=0, stopped=0, speed=50, angle=0):
     frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Soft_Disable": soft_disable, "Cruise_Fault": fault})),
               CanData(*packer.make_can_msg("ES_DashStatus", 2, {"PCB_Off": stopped, "LDW_Off": stopped, "Cruise_Soft_Disable": stopped})),
               CanData(*packer.make_can_msg("Brake_Pedal", 0, {"Brake_Lights": lights})),
-              CanData(*packer.make_can_msg("Wheel_Speeds", 0, dict.fromkeys(("FL", "FR", "RL", "RR"), speed)))]
+              CanData(*packer.make_can_msg("Wheel_Speeds", 0, dict.fromkeys(("FL", "FR", "RL", "RR"), speed))),
+              CanData(*packer.make_can_msg("Steering_Torque", 0, {"Steering_Angle": angle}))]
     ci.update([(0, frames)])
     CC = structs.CarControl(enabled=True, longActive=True).as_reader()
     sent = []
@@ -373,11 +374,24 @@ class TestSubaruCameraSoftDisable(unittest.TestCase):
     # pull-aways and on throttle the car does not follow, so it stays zeroed as upstream has it
     assert self._distance(ci, packer, parser, 1, lights=0) == (0, 0)
 
-  def test_soft_disable_standstill(self):
-    ci, packer, parser = self._interface()
-    self._distance(ci, packer, parser, 0)
-    assert self._distance(ci, packer, parser, 1, lights=1) == (1, 0)
-    assert self._distance(ci, packer, parser, 1, lights=1, speed=0) == (0, 0)
+  def test_soft_disable_blocked(self):
+    for angle, speed in ((190, 10), (-190, 10), (0, 0)):
+      with self.subTest(angle=angle, speed=speed):
+        ci, packer, parser = self._interface()
+        self._distance(ci, packer, parser, 0)
+        ci.CC.own_lamp_frames = 50
+        assert self._distance(ci, packer, parser, 1, lights=1, speed=speed, angle=angle) == (0, 0)
+        # until the camera lets go of it, wherever the wheel is by then
+        assert self._distance(ci, packer, parser, 1, lights=1, angle=160) == (0, 0)
+        assert self._distance(ci, packer, parser, 0, lights=1) == (0, 0)
+        assert self._distance(ci, packer, parser, 1, lights=1) == (1, 0)
+
+  def test_soft_disable_driver_brake(self):
+    for angle, speed in ((190, 10), (0, 0)):
+      with self.subTest(angle=angle, speed=speed):
+        ci, packer, parser = self._interface()
+        self._distance(ci, packer, parser, 0)
+        assert self._distance(ci, packer, parser, 1, lights=1, speed=speed, angle=angle) == (1, 0)
 
   def test_faulted_camera_zeroed(self):
     # the car does not drop main on lamps alone once the camera has stopped itself or latched its

@@ -27,7 +27,7 @@ def create_steering_status(packer):
 
 
 def create_es_distance(packer, frame, es_distance_msg, bus, pcm_cancel_cmd, long_enabled = False, brake_cmd = False, cruise_throttle = 0,
-                       brake_lights = False, camera_stopped = False, standstill = False, msg_name = "ES_Distance"):
+                       brake_lights = False, camera_stopped = False, blocked = False, msg_name = "ES_Distance"):
   values = {s: es_distance_msg[s] for s in [
     "CHECKSUM",
     "Signal1",
@@ -63,10 +63,10 @@ def create_es_distance(packer, frame, es_distance_msg, bus, pcm_cancel_cmd, long
     # after a pull-away and when the car does not follow its throttle, each a cancel if carried
     # (subaru-long-aeb-passthrough.md). Once the camera has stopped itself or latched Cruise_Fault
     # the bit is that state, not a cancel: the car does not drop main on lamps alone then, and
-    # carrying it cancels every lamp-lit brake for the rest of the outage. At a standstill the car
-    # keeps main without the bit too, and the camera raises it there on throttle it asked for.
+    # carrying it cancels every lamp-lit brake for the rest of the outage. blocked is the
+    # controller's: openpilot lit the lamps, and the camera canceled on the steering angle or in a hold.
     camera_active = not (camera_stopped or es_distance_msg["Cruise_Fault"])
-    carried = brake_lights and camera_active and not standstill
+    carried = brake_lights and camera_active and not blocked
     values["Cruise_Soft_Disable"] = int(es_distance_msg["Cruise_Soft_Disable"]) if carried else 0
     values["Cruise_Fault"] = 0
     values["Cruise_EPB"] = 0

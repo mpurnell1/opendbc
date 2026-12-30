@@ -41,6 +41,12 @@ THROTTLE_STEP_FULL_AT = 0.3  # m/s^2 of request at which the whole launch step i
 PREGLOBAL_GAS_TAP_PEDAL = 5  # raw; the camera starts releasing its hold at 2
 PREGLOBAL_GAS_TAP_MAX_FRAMES = int(2.0 / DT_CTRL)
 
+# The camera cancels its ACC once the wheel passes 180 deg and lets go at about 175. A soft disable raised
+# there or in a hold is not carried while the lamps are openpilot's own, which go out up to 0.4 s after its
+# brake. The driver's foot lights them too, and its cancel has to reach the car.
+CAMERA_CANCEL_ANGLE = 170  # deg
+OWN_LAMP_FRAMES = int(0.5 / DT_CTRL)
+
 # The model drops a distant lead for a few tenths of a second at a time, which flickers the
 # cluster's lead icon. Dash only - the control path still sees the raw signal.
 LEAD_HOLD_FRAMES = int(1.0 / DT_CTRL)
@@ -87,6 +93,8 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
     self.braking = False
     self.brake_lamp = False
     self.lamp_frames = 0
+    self.own_lamp_frames = 0
+    self.soft_disable_blocked = False
     self.lamp_accel = FirstOrderFilter(0.0, 0.15, DT_CTRL)
     self.decel_req = False
     self.crawl_floor = 0.0
@@ -343,6 +351,8 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
       self.brake_lamp = (self.lamp_frames >= round(CarControllerParams.BRAKE_LAMP_DELAY / DT_CTRL) and
                          (crawl or self.lamp_accel.x <= CarControllerParams.BRAKE_LAMP_DECEL_ON))
 
+    self.own_lamp_frames = OWN_LAMP_FRAMES if self.brake_lamp else max(self.own_lamp_frames - 1, 0)
+
     # *** alerts and pcm cancel ***
     if self.CP.flags & SubaruFlags.PREGLOBAL:
       # The brake module reports cruise braking in Brake_Type, and the camera faults half a second after
@@ -430,13 +440,16 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
           # PCB_Off, LDW_Off and Cruise_Soft_Disable together on the camera's own ES_DashStatus is its temporary stop
           camera_stopped = bool(CS.es_dashstatus_msg["PCB_Off"] and CS.es_dashstatus_msg["LDW_Off"] and
                                 CS.es_dashstatus_msg["Cruise_Soft_Disable"])
+          self.soft_disable_blocked = bool(CS.es_distance_msg["Cruise_Soft_Disable"]) and \
+                                      (self.soft_disable_blocked or CS.out.standstill or abs(CS.out.steeringAngleDeg) > CAMERA_CANCEL_ANGLE)
+          blocked = self.soft_disable_blocked and self.own_lamp_frames > 0
           can_sends.append(subarucan.create_es_distance(self.packer, self.frame // 5, CS.es_distance_msg, bus, pcm_cancel_cmd,
                                                         self.CP.openpilotLongitudinalControl, cruise_brake > 0 or self.stock_aeb,
-                                                        cruise_throttle, CS.brake_lights, camera_stopped, CS.out.standstill))
+                                                        cruise_throttle, CS.brake_lights, camera_stopped, blocked))
           if self.CP.flags & SubaruFlags.ES_DISTANCE_2:
             can_sends.append(subarucan.create_es_distance(self.packer, self.frame // 5, CS.es_distance_2_msg, bus, pcm_cancel_cmd,
                                                           self.CP.openpilotLongitudinalControl, cruise_brake > 0 or self.stock_aeb,
-                                                          cruise_throttle, CS.brake_lights, camera_stopped, CS.out.standstill, "ES_Distance_2"))
+                                                          cruise_throttle, CS.brake_lights, camera_stopped, blocked, "ES_Distance_2"))
       else:
         if pcm_cancel_cmd:
           if not (self.CP.flags & SubaruFlags.HYBRID):
