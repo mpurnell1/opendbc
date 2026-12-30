@@ -80,6 +80,7 @@
 #define MAX_RT_INTERVAL 250000U
 // Subaru camera copies: pedal values the panda saw in the last 100 ms
 #define SUBARU_PEDAL_HISTORY_LEN 10U
+#define SUBARU_REPLACED_MSGS_MAX 16
 // the camera's AEB stays blocked under openpilot longitudinal
 #define ALT_EXP_DISABLE_STOCK_AEB 2
 
@@ -368,6 +369,10 @@ typedef struct {
   bool subaru_stock_aeb;
   bool subaru_collision_warning;
   int subaru_brake;
+  int subaru_gas;
+  int subaru_camera_gas;
+  bool subaru_camera_burst;
+  uint32_t subaru_sent_ts[SUBARU_REPLACED_MSGS_MAX];
   uint32_t subaru_pcb_warning;
   uint32_t subaru_pcb_warning_prev;
 
