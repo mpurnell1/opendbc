@@ -36,6 +36,11 @@ class SubaruMsg(enum.IntEnum):
   ES_HighBeamAssist = 0x22A
   ES_STATIC_1       = 0x325
   ES_STATIC_2       = 0x121
+
+ES_BURST = (SubaruMsg.ES_Brake, SubaruMsg.ES_Distance, SubaruMsg.ES_Status, SubaruMsg.ES_Distance_2)
+STEER_TIMEOUT = 160000  # us
+REPLACED_TIMEOUT = 250000
+
 SUBARU_MAIN_BUS = 0
 SUBARU_ALT_BUS  = 1
 SUBARU_CAM_BUS  = 2
@@ -129,6 +134,25 @@ class TestSubaruSafetyBase(common.CarSafetyTest):
       for _ in range(3):
         self.safety.mads_heartbeat_check()
       self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+  def _at(self, us):
+    self.safety.set_timer(us)
+    self._rx(self._speed_msg(0))  # the panda reads its clock on a received frame
+
+  def test_replaced_frames_return(self):
+    for bus in (SUBARU_MAIN_BUS, SUBARU_CAM_BUS):
+      for addr in set(self.RELAY_MALFUNCTION_ADDRS.get(bus, ())) - set(ES_BURST):
+        with self.subTest(addr=hex(addr), bus=bus):
+          self.setUp()
+          timeout = STEER_TIMEOUT if addr in (SubaruMsg.ES_LKAS, SubaruMsg.ES_LKAS_ANGLE) else REPLACED_TIMEOUT
+          source = SUBARU_CAM_BUS if bus == SUBARU_MAIN_BUS else SUBARU_MAIN_BUS
+          self._at(2 * timeout)
+          self.assertEqual(-1, self.safety.safety_fwd_hook(source, addr))
+          self.assertTrue(self._tx(common.make_msg(bus, addr, 8)))
+          self._at(3 * timeout - 1)
+          self.assertEqual(-1, self.safety.safety_fwd_hook(source, addr))
+          self._at(3 * timeout)
+          self.assertEqual(bus, self.safety.safety_fwd_hook(source, addr))
 
 
 class TestSubaruStockLongitudinalSafetyBase(TestSubaruSafetyBase):
@@ -257,6 +281,49 @@ class TestSubaruLongitudinalSafetyBase(TestSubaruSafetyBase, common.Longitudinal
     values = {"AEB_Status": aeb_status, "Brake_Pressure": brake, "Cruise_Brake_Active": active}
     return self.cam_packer.make_can_msg_safety("ES_Brake", SUBARU_CAM_BUS, values)
 
+  def _replaced_burst(self):
+    burst = set(self.RELAY_MALFUNCTION_ADDRS.get(SUBARU_MAIN_BUS, ())) & set(ES_BURST)
+    if not burst:
+      self.skipTest("the camera's burst does not cross the relay")
+    return burst
+
+  def _camera_burst(self, throttle, brake=0):
+    for _ in range(2):  # ES_Brake opens a burst, so it is judged on the throttle of the one before
+      self._rx(self.packer.make_can_msg_safety("ES_Brake", SUBARU_CAM_BUS, {"Brake_Pressure": brake}))
+      self._rx(self.packer.make_can_msg_safety("ES_Distance", SUBARU_CAM_BUS, {"Cruise_Throttle": throttle, "Signal2": 1}))
+    return {self.safety.safety_fwd_hook(SUBARU_CAM_BUS, addr) == SUBARU_MAIN_BUS for addr in self._replaced_burst()}
+
+  def _openpilot_gas(self, us, gas):
+    self._at(us)
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._send_gas_msg(gas)))
+
+  def test_burst_returns_with_cruise_off(self):
+    self._replaced_burst()
+    self._at(REPLACED_TIMEOUT)
+    self.assertEqual({False}, self._camera_burst(4000))
+    self._openpilot_gas(REPLACED_TIMEOUT, self.INACTIVE_GAS)
+    self._rx(self._pcm_status_msg(False))
+    self._at(2 * REPLACED_TIMEOUT - 1)
+    self.assertEqual({False}, self._camera_burst(4000))
+    self._at(2 * REPLACED_TIMEOUT)
+    self.assertEqual({True}, self._camera_burst(4000))
+
+  def test_burst_gas_with_cruise_on(self):
+    self._replaced_burst()
+    for openpilot, camera, brake, passes in ((2400, 2400, 0, True), (2400, 2401, 0, False), (self.MIN_GAS, 1818, 0, True), (self.MIN_GAS, 1819, 0, False),
+                                             (2400, 8191, 0, False), (2400, 808, 300, True)):
+      with self.subTest(openpilot=openpilot, camera=camera, brake=brake):
+        self.setUp()
+        self._rx(self._pcm_status_msg(True))
+        self._camera_burst(camera, brake)
+        self._openpilot_gas(1, openpilot)
+        self._at(1 + REPLACED_TIMEOUT)
+        self.assertEqual({passes}, self._camera_burst(camera, brake))
+        if passes:  # the camera drives from here
+          self.assertEqual({True}, self._camera_burst(camera + 500))
+          self._openpilot_gas(REPLACED_TIMEOUT + 2, openpilot)
+          self.assertEqual({False}, self._camera_burst(camera))
 
 class TestSubaruTorqueSafetyBase(TestSubaruSafetyBase, common.DriverTorqueSteeringSafetyTest, common.SteerRequestCutSafetyTest):
   MAX_RATE_UP = 50
