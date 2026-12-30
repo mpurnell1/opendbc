@@ -58,28 +58,28 @@
 #define SUBARU_PARAM_STEERING_BLOCK         8192U   // the steering panda's own mode
 
 #define SUBARU_BASE_TX_MSGS(alt_bus, lkas_msg) \
-  {(lkas_msg),                   SUBARU_MAIN_BUS, 8, .check_relay = true},  \
-  {MSG_SUBARU_ES_DashStatus,     SUBARU_MAIN_BUS, 8, .check_relay = true},  \
-  {MSG_SUBARU_ES_LKAS_State,     SUBARU_MAIN_BUS, 8, .check_relay = true},  \
-  {MSG_SUBARU_ES_Infotainment,   SUBARU_MAIN_BUS, 8, .check_relay = true},  \
+  {(lkas_msg),                   SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},  \
+  {MSG_SUBARU_ES_DashStatus,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},  \
+  {MSG_SUBARU_ES_LKAS_State,     SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},  \
+  {MSG_SUBARU_ES_Infotainment,   SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true},  \
 
 #define SUBARU_COMMON_TX_MSGS(alt_bus) \
   {MSG_SUBARU_ES_Distance, (alt_bus), 8, .check_relay = false}, \
 
 #define SUBARU_STOP_AND_GO_TX_MSGS \
-  {MSG_SUBARU_Throttle,          SUBARU_CAM_BUS,  8, .check_relay = true}, \
-  {MSG_SUBARU_Brake_Pedal,       SUBARU_CAM_BUS,  8, .check_relay = true}, \
+  {MSG_SUBARU_Throttle,          SUBARU_CAM_BUS,  8, .check_relay = true, .disable_static_blocking = true}, \
+  {MSG_SUBARU_Brake_Pedal,       SUBARU_CAM_BUS,  8, .check_relay = true, .disable_static_blocking = true}, \
 
 // openpilot's copies of car messages for the camera; each entry's relay check is what stops the
 // car's own frame reaching the camera, so the copy is the only one it sees
 #define SUBARU_CAMERA_ECHO_TX_MSGS \
-  {MSG_SUBARU_Brake_Status,      SUBARU_CAM_BUS,  8, .check_relay = true}, \
-  {MSG_SUBARU_Throttle,          SUBARU_CAM_BUS,  8, .check_relay = true}, \
+  {MSG_SUBARU_Brake_Status,      SUBARU_CAM_BUS,  8, .check_relay = true, .disable_static_blocking = true}, \
+  {MSG_SUBARU_Throttle,          SUBARU_CAM_BUS,  8, .check_relay = true, .disable_static_blocking = true}, \
 
 // a manual parking brake car's camera cancels cruise about four seconds into a stop: openpilot's copy of
 // Brake_Pedal keeps its standstill timer from running out (sunnypilot/car/subaru/stop_and_go.py)
 #define SUBARU_LONG_STOP_AND_GO_TX_MSGS \
-  {MSG_SUBARU_Brake_Pedal,       SUBARU_CAM_BUS,  8, .check_relay = true}, \
+  {MSG_SUBARU_Brake_Pedal,       SUBARU_CAM_BUS,  8, .check_relay = true, .disable_static_blocking = true}, \
 
 #define SUBARU_COMMON_LONG_TX_MSGS(alt_bus) \
   {MSG_SUBARU_ES_Distance,       (alt_bus),       8, .check_relay = true, .disable_static_blocking = true}, \
@@ -103,9 +103,13 @@
 #define SUBARU_COMMON_RX_CHECKS(alt_bus, cruise_msg, cruise_bus) \
   SUBARU_RX_CHECKS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_State, SUBARU_CAM_BUS, alt_bus, cruise_msg, cruise_bus)
 
+#define SUBARU_CAMERA_BURST_RX_CHECKS \
+  {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+  {.msg = {{MSG_SUBARU_ES_Distance,     SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+
 #define SUBARU_LONG_RX_CHECKS(alt_bus) \
   SUBARU_COMMON_RX_CHECKS(alt_bus, MSG_SUBARU_CruiseControl, alt_bus) \
-  {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+  SUBARU_CAMERA_BURST_RX_CHECKS \
 
 // angle LKAS cars report cruise in the camera's ES_Status: on the alt bus on gen2, on the camera's side of the relay otherwise
 // and leave CruiseControl's main switch at zero, so that comes from the camera's ES_DashStatus
@@ -119,7 +123,7 @@
 
 #define SUBARU_LKAS_ANGLE_LONG_RX_CHECKS(alt_bus, cruise_bus) \
   SUBARU_LKAS_ANGLE_RX_CHECKS(alt_bus, cruise_bus) \
-  {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+  SUBARU_CAMERA_BURST_RX_CHECKS \
 
 // Camera echo: the camera faults about half a second after the
 // car's brake echo or cruise throttle stops matching its own ACC command, and takes PCB and LDW with
@@ -180,6 +184,39 @@ static uint32_t subaru_compute_checksum(const CANPacket_t *msg) {
     checksum += (uint8_t)msg->data[i];
   }
   return checksum;
+}
+
+// A frame openpilot replaces is held back only while openpilot's arrives. The rack faults after about 250 ms without a
+// steering frame and the camera and car after about 500 ms without the others; in 26 h of drives no pause of openpilot's
+// fell between 200 and 300 ms.
+#define SUBARU_STEER_TIMEOUT 160000U     // us
+#define SUBARU_REPLACED_TIMEOUT 250000U  // us
+
+static int subaru_replaced_index(uint32_t addr, unsigned int bus) {
+  int index = -1;
+  const safety_config *config = &safety_setup.current_safety_config;
+  for (int i = 0; i < config->tx_msgs_len; i++) {
+    if (config->tx_msgs[i].check_relay && (config->tx_msgs[i].addr == addr) && (config->tx_msgs[i].bus == bus)) {
+      index = i;
+    }
+  }
+  return index;
+}
+
+// Zero is not sent yet: a panda that restarts with cruise on knows neither the cruise state nor the camera's throttle.
+static bool subaru_replaced(uint32_t addr, unsigned int bus, uint32_t timeout) {
+  bool replaced = false;
+  const int index = subaru_replaced_index(addr, bus);
+  if (index >= 0) {
+    const uint32_t sent_ts = safety.subaru_sent_ts[index];
+    replaced = (sent_ts == 0U) || (safety_get_ts_elapsed(safety_ts, sent_ts) < timeout);
+  }
+  return replaced;
+}
+
+static int subaru_cruise_throttle(const CANPacket_t *msg) {
+  const uint32_t cruise_throttle = GET_BYTES_LE(msg, 2, 2) & 0x1FFFU;
+  return (int)cruise_throttle;
 }
 
 static void subaru_rx_hook(const CANPacket_t *msg) {
@@ -246,6 +283,17 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
     safety.brake_pressed = GET_BIT(msg, 62U);
     safety.subaru_brake_pedal[safety.subaru_brake_pedal_idx] = safety.brake_pressed;
     safety.subaru_brake_pedal_idx = (safety.subaru_brake_pedal_idx + 1U) % SUBARU_PEDAL_HISTORY_LEN;
+  }
+
+  // While openpilot drives, the camera's own ACC winds its throttle up, past 8000 counts, because the car does not follow
+  // it. When openpilot stops with cruise on, the camera gets the car back only once it asks no more than openpilot did.
+  if (msg_matches(msg, MSG_SUBARU_ES_Distance, SUBARU_CAM_BUS)) {
+    safety.subaru_camera_gas = subaru_cruise_throttle(msg);
+  }
+  if (msg_matches(msg, MSG_SUBARU_ES_Brake, SUBARU_CAM_BUS)) {
+    const bool gas_ok = !safety.cruise_engaged_prev || (safety.subaru_camera_gas <= safety_max_int(safety.subaru_gas, 1818));
+    safety.subaru_camera_burst = !subaru_replaced(MSG_SUBARU_ES_Distance, SUBARU_MAIN_BUS, SUBARU_REPLACED_TIMEOUT) &&
+                                 (safety.subaru_camera_burst || gas_ok);
   }
 
   // AEB_Status is bits 32-35: 8 is actuation, 4 and 12 its related states, 0 none; bit 38 is Cruise_Brake_Active.
@@ -429,6 +477,16 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
     tx = false;
   }
 
+  // refused for the camera's AEB is openpilot still there
+  const int index = subaru_replaced_index(msg->addr, msg->bus);
+  if ((index >= 0) && (tx || safety.subaru_stock_aeb)) {
+    safety.subaru_sent_ts[index] = safety_ts;
+    if (tx && (msg->addr == MSG_SUBARU_ES_Distance)) {
+      safety.subaru_gas = subaru_cruise_throttle(msg);
+      safety.subaru_camera_burst = false;
+    }
+  }
+
   return tx;
 }
 
@@ -444,7 +502,11 @@ static bool subaru_fwd_hook(int bus_num, int addr) {
                        (safety_setup.subaru_es_distance_2 && (es_addr == MSG_SUBARU_ES_Distance_2));
   const bool pt_on_alt = safety_setup.subaru_gen2 && !safety_setup.subaru_swapped_harness;
   if (((unsigned int)bus_num == SUBARU_CAM_BUS) && es_long) {
-    block_msg = safety_setup.subaru_longitudinal && !pt_on_alt && !safety.subaru_stock_aeb;
+    block_msg = safety_setup.subaru_longitudinal && !pt_on_alt && !safety.subaru_stock_aeb && !safety.subaru_camera_burst;
+  } else {
+    const unsigned int destination = ((unsigned int)bus_num == SUBARU_CAM_BUS) ? SUBARU_MAIN_BUS : SUBARU_CAM_BUS;
+    const bool steering = (es_addr == MSG_SUBARU_ES_LKAS) || (es_addr == MSG_SUBARU_ES_LKAS_ANGLE);
+    block_msg = subaru_replaced(es_addr, destination, steering ? SUBARU_STEER_TIMEOUT : SUBARU_REPLACED_TIMEOUT);
   }
 
   // a steering panda stops the camera's steering and dash frames, and keeps the link's frames from the camera
@@ -521,11 +583,11 @@ static safety_config subaru_init(uint16_t param) {
   // openpilot steers on the tap, where the camera's own frame means the panda is not blocking
 #define SUBARU_STEERING_PANDA_TX_MSGS \
   {MSG_SUBARU_STEERING_PANDA_HEARTBEAT, SUBARU_ALT_BUS, 8, .check_relay = false}, \
-  {MSG_SUBARU_ES_LKAS,                  SUBARU_ALT_BUS, 8, .check_relay = true}, \
-  {MSG_SUBARU_ES_LKAS_ANGLE,            SUBARU_ALT_BUS, 8, .check_relay = true}, \
-  {MSG_SUBARU_ES_DashStatus,            SUBARU_ALT_BUS, 8, .check_relay = true}, \
-  {MSG_SUBARU_ES_LKAS_State,            SUBARU_ALT_BUS, 8, .check_relay = true}, \
-  {MSG_SUBARU_ES_Infotainment,          SUBARU_ALT_BUS, 8, .check_relay = true}, \
+  {MSG_SUBARU_ES_LKAS,                  SUBARU_ALT_BUS, 8, .check_relay = true, .disable_static_blocking = true}, \
+  {MSG_SUBARU_ES_LKAS_ANGLE,            SUBARU_ALT_BUS, 8, .check_relay = true, .disable_static_blocking = true}, \
+  {MSG_SUBARU_ES_DashStatus,            SUBARU_ALT_BUS, 8, .check_relay = true, .disable_static_blocking = true}, \
+  {MSG_SUBARU_ES_LKAS_State,            SUBARU_ALT_BUS, 8, .check_relay = true, .disable_static_blocking = true}, \
+  {MSG_SUBARU_ES_Infotainment,          SUBARU_ALT_BUS, 8, .check_relay = true, .disable_static_blocking = true}, \
 
 #define SUBARU_SWAPPED_HARNESS_CAMERA_BRAKE_LONG_TX_MSGS \
   {MSG_SUBARU_ES_Distance,       SUBARU_MAIN_BUS, 8, .check_relay = true, .disable_static_blocking = true}, \
@@ -594,13 +656,13 @@ static safety_config subaru_init(uint16_t param) {
         SUBARU_RX_CHECKS(SUBARU_ALT_BUS, MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_ES_Status, SUBARU_CAM_BUS)
         SUBARU_CRUISE_MAIN_RX_CHECK(MSG_SUBARU_ES_DashStatus, SUBARU_ALT_BUS)
         {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_ALT_BUS,  8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-        {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        SUBARU_CAMERA_BURST_RX_CHECKS
       };
       static const RxCheck subaru_steering_panda_angle_rx_checks[] = {
         SUBARU_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_STEERING_PANDA_COPY | MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_ES_Status, SUBARU_CAM_BUS)
         SUBARU_CRUISE_MAIN_RX_CHECK(SUBARU_STEERING_PANDA_COPY | MSG_SUBARU_ES_DashStatus, SUBARU_ALT_BUS)
         {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_ALT_BUS,  8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-        {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        SUBARU_CAMERA_BURST_RX_CHECKS
       };
       if (steering_panda) {
         SET_RX_CHECKS(subaru_steering_panda_angle_rx_checks, ret);
@@ -610,11 +672,11 @@ static safety_config subaru_init(uint16_t param) {
     } else {
       static const RxCheck subaru_swapped_harness_rx_checks[] = {
         SUBARU_RX_CHECKS(SUBARU_ALT_BUS, MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)
-        {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        SUBARU_CAMERA_BURST_RX_CHECKS
       };
       static const RxCheck subaru_steering_panda_rx_checks[] = {
         SUBARU_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_STEERING_PANDA_COPY | MSG_SUBARU_ES_LKAS_State, SUBARU_ALT_BUS, SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)
-        {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        SUBARU_CAMERA_BURST_RX_CHECKS
       };
       if (steering_panda) {
         SET_RX_CHECKS(subaru_steering_panda_rx_checks, ret);
