@@ -59,6 +59,7 @@ _CROSSTREK_LONG: dict = {
   "THROTTLE_STEP_V": [225, 160, 100, 55, 0],  # counts, reached once the request passes THROTTLE_STEP_FULL_AT
   # Stock closes the throttle entirely for any deceleration below 8 m/s, and from 9 m/s up has it closed by the
   # deceleration the closed throttle makes (THR_DECEL_V), braking only beyond that.
+  "THROTTLE_CLOSED": 1808,  # counts the deceleration law treats as a closed throttle: THROTTLE_ZERO_TORQUE
   "THROTTLE_DECEL_FLOOR_BP": [5.0, 8.0, 9.0, 12.0, 16.0, 20.0, 24.0, 28.0],  # m/s
   "THROTTLE_DECEL_FLOOR_V": [0.15, 0.25, 0.3, 0.27, 0.24, 0.24, 0.3, 0.35],  # m/s^2 at which the throttle reaches zero torque
   # Fraction of the throttle-above-idle kept while a deceleration is requested. Below about 1 m/s
@@ -146,6 +147,7 @@ class CarControllerParams:
   THROTTLE_GAIN_V: list[float]
   THROTTLE_STEP_BP: list[float]
   THROTTLE_STEP_V: list[float]
+  THROTTLE_CLOSED: int
   THROTTLE_DECEL_FLOOR_BP: list[float]
   THROTTLE_DECEL_FLOOR_V: list[float]
   THR_DECEL_CUT_BP: list[float]
@@ -511,6 +513,7 @@ _FORESTER_2019_LONG: dict = {
   # the panda's two lookups (safety/modes/subaru.h): higher than the base from 3 to 12 m/s, to test
   "THROTTLE_MAX_BP": [0.0, 4.0, 8.5, 16.5, 21.0, 26.5],  # m/s
   "THROTTLE_MAX_V": [2618, 2940, 3402, 3402, 3784, 4100],
+  "THROTTLE_CLOSED": 808,
   "G_SENSOR_GRADE": True,
   "THROTTLE_HOLD_V": [1818, 1818, 1831, 1949, 2133, 2205, 2414, 2507, 2529, 2663, 2714, 2773, 2850, 2960, 2990, 3099, 3250],
   "RPM_HOLD_V": [600, 1023, 1023, 1032, 1053, 1076, 1147, 1213, 1213, 1361, 1467, 1586, 1713, 1912, 2016, 2183, 2530],

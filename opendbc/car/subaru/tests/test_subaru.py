@@ -349,10 +349,11 @@ class TestSubaruCameraSoftDisable(unittest.TestCase):
     CP_SP = CarInterface.get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
     return CarInterface(CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt]), CANParser(DBC[CP.carFingerprint][Bus.pt], [("ES_Distance", 20)], 0)
 
-  def _distance(self, ci, packer, parser, soft_disable, lights=0, fault=0, stopped=0):
+  def _distance(self, ci, packer, parser, soft_disable, lights=0, fault=0, stopped=0, speed=50):
     frames = [CanData(*packer.make_can_msg("ES_Distance", 2, {"Cruise_Soft_Disable": soft_disable, "Cruise_Fault": fault})),
               CanData(*packer.make_can_msg("ES_DashStatus", 2, {"PCB_Off": stopped, "LDW_Off": stopped, "Cruise_Soft_Disable": stopped})),
-              CanData(*packer.make_can_msg("Brake_Pedal", 0, {"Brake_Lights": lights}))]
+              CanData(*packer.make_can_msg("Brake_Pedal", 0, {"Brake_Lights": lights})),
+              CanData(*packer.make_can_msg("Wheel_Speeds", 0, dict.fromkeys(("FL", "FR", "RL", "RR"), speed)))]
     ci.update([(0, frames)])
     CC = structs.CarControl(enabled=True, longActive=True).as_reader()
     sent = []
@@ -371,6 +372,12 @@ class TestSubaruCameraSoftDisable(unittest.TestCase):
     # without lamps the ECM keeps main whatever the bit says, and the camera raises it after
     # pull-aways and on throttle the car does not follow, so it stays zeroed as upstream has it
     assert self._distance(ci, packer, parser, 1, lights=0) == (0, 0)
+
+  def test_soft_disable_standstill(self):
+    ci, packer, parser = self._interface()
+    self._distance(ci, packer, parser, 0)
+    assert self._distance(ci, packer, parser, 1, lights=1) == (1, 0)
+    assert self._distance(ci, packer, parser, 1, lights=1, speed=0) == (0, 0)
 
   def test_faulted_camera_zeroed(self):
     # the car does not drop main on lamps alone once the camera has stopped itself or latched its
@@ -1010,8 +1017,7 @@ class TestSubaruThrottleShapes(unittest.TestCase):
   """Stock steps its throttle when it starts accelerating, and closes it entirely for a small
   deceleration rather than part-closing it and braking for the rest."""
 
-  def _interface(self):
-    car = "SUBARU_FORESTER"
+  def _interface(self, car="SUBARU_FORESTER"):
     CarInterface = interfaces[car]
     fingerprints = dict.fromkeys(range(7), {})
     CP = CarInterface.get_params(car, fingerprints, [], alpha_long=True, is_release=False, docs=False)
@@ -1052,14 +1058,14 @@ class TestSubaruThrottleShapes(unittest.TestCase):
     floor_at = float(np.interp(v, tune["THROTTLE_DECEL_FLOOR_BP"], tune["THROTTLE_DECEL_FLOOR_V"]))
     self._drive(ci, packer, parser, v, 0.0)
     thr, brake = self._drive(ci, packer, parser, v, -floor_at / 2)
-    assert thr == int(round(hold - 0.5 * (hold - CarControllerParams.THROTTLE_ZERO_TORQUE)))
+    assert thr == int(round(hold - 0.5 * (hold - tune["THROTTLE_CLOSED"])))
     assert brake == 0
     assert self._drive(ci, packer, parser, v, -floor_at)[0] == CarControllerParams.THROTTLE_MIN
     # below 8 m/s any deceleration at all closes it, as stock does
     assert self._drive(ci, packer, parser, 6.0, -0.2)[0] == CarControllerParams.THROTTLE_MIN
 
   def test_decel_deadzone_snap(self):
-    ci, packer, parser = self._interface()
+    ci, packer, parser = self._interface("SUBARU_ASCENT")
     for v in (6.0, 12.0, 20.0, 28.0):
       self._drive(ci, packer, parser, v, 0.0)
       for accel in (-0.1, -0.3, -0.5, -0.7, -1.0, -2.0):

@@ -237,13 +237,13 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
         thr_raw = thr_hold + step * min(accel_ff / THROTTLE_STEP_FULL_AT, 1.0) + accel_ff * thr_gain
       else:
         floor_at = float(np.interp(v_ego_ff, self.p.THROTTLE_DECEL_FLOOR_BP, self.p.THROTTLE_DECEL_FLOOR_V))
-        thr_raw = thr_hold + accel_ff * (thr_hold - CarControllerParams.THROTTLE_ZERO_TORQUE) / floor_at
+        thr_raw = thr_hold + accel_ff * (thr_hold - self.p.THROTTLE_CLOSED) / floor_at
       # Near a stop the hold table holds the car against its own brake, so close the throttle
       # rather than part-closing it. Ramped out by 3 m/s, where delivery is already correct.
       if self.decel_req:
         keep = float(np.interp(v_ego_ff, self.p.THR_DECEL_CUT_BP,
                                self.p.THR_DECEL_CUT_V))
-        thr_raw = CarControllerParams.THROTTLE_ZERO_TORQUE + (thr_raw - CarControllerParams.THROTTLE_ZERO_TORQUE) * keep
+        thr_raw = self.p.THROTTLE_CLOSED + (thr_raw - self.p.THROTTLE_CLOSED) * keep
       apply_throttle = int(round(thr_raw))
       # The CVT ratio request carries real torque authority, so it gets the same treatment as the
       # throttle: an asymmetric gain and a slew limit, both bounded by what stock respects.
@@ -261,7 +261,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
       # throttle near its hold value is not slowing the car and must not be credited as if it
       # were. accel_ff carries the grade term, so a descent spills more to the brake, as
       # ford/carcontroller.py also does.
-      thr_span = max(thr_hold - CarControllerParams.THROTTLE_ZERO_TORQUE, 1.0)
+      thr_span = max(thr_hold - self.p.THROTTLE_CLOSED, 1.0)
       thr_closed = float(np.clip((thr_hold - apply_throttle) / thr_span, 0.0, 1.0))
       accel_thr_min = float(np.interp(v_ego_ff, self.p.THR_DECEL_BP,
                                       self.p.THR_DECEL_V)) * thr_closed
@@ -298,7 +298,7 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
                                         self.p.THROTTLE_MAX_V)),
                         self.p.THROTTLE_MAX)
       cruise_throttle = np.clip(apply_throttle, CarControllerParams.THROTTLE_MIN, thr_ceiling)
-      if cruise_throttle <= CarControllerParams.THROTTLE_ZERO_TORQUE:
+      if cruise_throttle <= self.p.THROTTLE_CLOSED:
         cruise_throttle = CarControllerParams.THROTTLE_MIN
       cruise_rpm = np.clip(apply_rpm, CarControllerParams.RPM_MIN, CarControllerParams.RPM_MAX)
       cruise_brake = np.clip(apply_brake, CarControllerParams.BRAKE_MIN, self.p.BRAKE_MAX)
@@ -432,11 +432,11 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
                                 CS.es_dashstatus_msg["Cruise_Soft_Disable"])
           can_sends.append(subarucan.create_es_distance(self.packer, self.frame // 5, CS.es_distance_msg, bus, pcm_cancel_cmd,
                                                         self.CP.openpilotLongitudinalControl, cruise_brake > 0 or self.stock_aeb,
-                                                        cruise_throttle, CS.brake_lights, camera_stopped))
+                                                        cruise_throttle, CS.brake_lights, camera_stopped, CS.out.standstill))
           if self.CP.flags & SubaruFlags.ES_DISTANCE_2:
             can_sends.append(subarucan.create_es_distance(self.packer, self.frame // 5, CS.es_distance_2_msg, bus, pcm_cancel_cmd,
                                                           self.CP.openpilotLongitudinalControl, cruise_brake > 0 or self.stock_aeb,
-                                                          cruise_throttle, CS.brake_lights, camera_stopped, "ES_Distance_2"))
+                                                          cruise_throttle, CS.brake_lights, camera_stopped, CS.out.standstill, "ES_Distance_2"))
       else:
         if pcm_cancel_cmd:
           if not (self.CP.flags & SubaruFlags.HYBRID):
