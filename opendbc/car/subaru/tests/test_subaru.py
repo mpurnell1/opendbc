@@ -1207,8 +1207,7 @@ class TestSubaruGradeOffset(unittest.TestCase):
     car = "SUBARU_OUTBACK"
     fingerprints = {**dict.fromkeys(range(7), {}), 1: {0x119: 8}}
     CP = interfaces[car].get_params(car, fingerprints, [], alpha_long=True, is_release=False, docs=False)
-    CP_SP = interfaces[car].get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
-    ci, packer = interfaces[car](CP, CP_SP), CANPacker(DBC[car][Bus.pt])
+    ci, packer = interfaces[car](CP), CANPacker(DBC[car][Bus.pt])
     parser = CANParser(DBC[car][Bus.pt], [("ES_Distance", 20)], 0)
     ci.update([(0, [])])
     ci.update([(0, [CanData(*packer.make_can_msg("G_Sensor", 0, {"Longitudinal": longitudinal_g}))])])
@@ -1217,7 +1216,7 @@ class TestSubaruGradeOffset(unittest.TestCase):
     CC = structs.CarControl(enabled=True, longActive=True, orientationNED=[0.0, pitch, 0.0]).as_reader()
     sent = []
     for _ in range(int(seconds / DT_CTRL)):
-      _, sends = ci.apply(CC, structs.CarControlSP(), 0)
+      _, sends = ci.apply(CC, 0)
       sent += [CanData(addr, dat, 0) for addr, dat, bus in sends if addr == 0x221 and bus == 0]
     parser.update([(0, sent)])
     tune = long_tune(car)
