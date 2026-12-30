@@ -131,6 +131,22 @@ class TestSubaruSafetyBase(common.CarSafetyTest):
       self.assertFalse(self.safety.get_controls_allowed_lateral())
 
 
+class TestSubaruAngleCruiseMainBase(TestSubaruSafetyBase):
+  """The angle LKAS cars leave CruiseControl's Cruise_On at zero; the camera's dash message has the main switch."""
+  CAMERA_DASH: tuple[str, int] = ("ES_DashStatus", SUBARU_CAM_BUS)
+
+  def test_mads_with_cruise_main(self):
+    for enable_mads in (True, False):
+      with self.subTest(enable_mads=enable_mads):
+        self.safety.set_mads_params(enable_mads, False, False)
+        for main in (False, True, False, True):
+          self.assertTrue(self._rx(self.packer.make_can_msg_safety(*self.CAMERA_DASH, {"Cruise_On": main})))
+          self.assertEqual(enable_mads and main, self.safety.get_controls_allowed_lateral())
+          self._rx(self.packer.make_can_msg_safety("CruiseControl", self.ALT_MAIN_BUS, {"Cruise_On": 0}))
+          self.assertEqual(enable_mads and main, self.safety.get_controls_allowed_lateral())
+        self.assertFalse(self.safety.get_controls_allowed())
+
+
 class TestSubaruStockLongitudinalSafetyBase(TestSubaruSafetyBase):
   def _cancel_msg(self, cancel, cruise_throttle=0, signal2=1):
     values = {"Cruise_Cancel": cancel, "Cruise_Throttle": cruise_throttle, "Signal2": signal2}
@@ -590,7 +606,7 @@ class TestSubaruGen2LongitudinalSafety(TestSubaruLongitudinalSafetyBase, TestSub
       self.assertFalse(self._tx(self._es_uds_msg(msg)))
 
 
-class TestSubaruAngleSafetyBase(TestSubaruSafetyBase, common.AngleSteeringSafetyTest):
+class TestSubaruAngleSafetyBase(TestSubaruAngleCruiseMainBase, common.AngleSteeringSafetyTest):
   ANGLE_CRUISE_BUS: int
   FLAGS: int = 0
   STEER_ANGLE_MAX = 190
