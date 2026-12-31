@@ -9,7 +9,7 @@ import numpy as np
 
 from opendbc.car import structs, DT_CTRL
 from opendbc.car.can_definitions import CanData
-from opendbc.car.subaru.values import CAR, SubaruFlags
+from opendbc.car.subaru.values import CAR, CarControllerParams, SubaruFlags
 
 from opendbc.sunnypilot.car.subaru import subarucan_ext
 
@@ -36,15 +36,20 @@ THROTTLE_CRUISE_V_BY_CAR = {
 
 # The camera holds the car at a standstill on its own brake until the driver taps the gas or RESUME;
 # openpilot pulling away under that hold is the one disagreement the copies cannot hide, so the copy
-# carries the stock stop-and-go gas tap and openpilot keeps the camera's brake until it lets go.
-# A tap half a second before openpilot's own brake was off faulted the camera.
-CAMERA_RELEASE_TIME = 0.2  # s from the tap, with the engine running
+# carries the stock stop-and-go gas tap first and the camera releases the hold itself.
+#
+# The tap only goes out once openpilot is really leaving: its own brake released and real throttle
+# commanded. A tap with nothing behind it is a frame the camera can tell is false, and it faults on
+# it about a quarter second later (2026-09-22): the driver's own press moves Throttle_Combo and the
+# engine with the pedal, so the copy carries all three, and the tap holds until the car is moving
+# rather than for a fixed time.
 GAS_TAP_PEDAL = 5
 GAS_TAP_MAX_FRAMES = int(2.0 / DT_CTRL)
 
 
 class CameraCopiesController:
-  leaving_hold: bool
+  brake_last: int
+  throttle_last: int
 
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
     # The camera faults about half a second after the car's brake echo or cruise throttle stops matching its own ACC
@@ -62,7 +67,9 @@ class CameraCopiesController:
     if frame % BRAKE_STATUS_STEP == 0:
       can_sends.append(subarucan_ext.create_brake_status(packer, frame // BRAKE_STATUS_STEP, CS.brake_status_msg, cam_brake_active))
 
-    self.gas_tap_frames = min(self.gas_tap_frames + 1, GAS_TAP_MAX_FRAMES) if self.leaving_hold else 0
+    leaving_the_hold = CC.longActive and CS.out.standstill and cam_brake_active and \
+                       self.brake_last == 0 and self.throttle_last > CarControllerParams.THROTTLE_INACTIVE
+    self.gas_tap_frames = min(self.gas_tap_frames + 1, GAS_TAP_MAX_FRAMES) if leaving_the_hold else 0
     gas_tap = 0 < self.gas_tap_frames < GAS_TAP_MAX_FRAMES
 
     throttle_cruise = int(round(np.interp(CS.es_distance_msg["Cruise_Throttle"], THROTTLE_CRUISE_BP, self.throttle_cruise_v)))
