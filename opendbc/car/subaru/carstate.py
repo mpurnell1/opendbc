@@ -58,13 +58,7 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
 
     cp_es_distance = cp_alt if self.CP.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID) else cp_cam
     if not (self.CP.flags & SubaruFlags.HYBRID):
-      eyesight_fault = bool(cp_es_distance.vl["ES_Distance"]["Cruise_Fault"])
-
-      # if openpilot is controlling long, an eyesight fault is a non-critical fault. otherwise it's an ACC fault
-      if self.CP.openpilotLongitudinalControl:
-        ret.carFaultedNonCritical = eyesight_fault
-      else:
-        ret.accFaulted = eyesight_fault
+      ret.accFaulted = bool(cp_es_distance.vl["ES_Distance"]["Cruise_Fault"])
 
     cp_wheels = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp
     if self.car_grade:
