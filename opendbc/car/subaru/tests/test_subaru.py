@@ -17,7 +17,7 @@ from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP, SubaruSafety
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 import numpy as np
 from opendbc.car.lateral import MAX_LATERAL_ACCEL
-from opendbc.car.subaru.carcontroller import get_safety_CP
+from opendbc.car.subaru.carcontroller import CAMERA_BRAKE_MARGIN, get_safety_CP
 from opendbc.car.subaru.carstate import CarState
 from opendbc.car.subaru.interface import CarInterface
 from opendbc.car.subaru.values import CAR
@@ -320,20 +320,31 @@ class TestSubaruCameraAccBrake(unittest.TestCase):
     assert ours > 100
     assert self._drive(ci, packer, parser, 100, 1, accel=-2.5, steps=300) == (ours, CarControllerParams.THROTTLE_MIN)
 
+  def test_standstill_brake_limit(self):
+    ci, packer, parser = self._interface()
+    self._drive(ci, packer, parser, 0, 0)
+    ours, _ = self._drive(ci, packer, parser, 0, 0, accel=-2.0, steps=300, v_ego=0.0)
+    for camera in (20, 45, 129):
+      with self.subTest(camera=camera):
+        assert self._drive(ci, packer, parser, camera, 1, accel=-2.0, v_ego=0.0) == (camera + CAMERA_BRAKE_MARGIN, CarControllerParams.THROTTLE_MIN)
+    assert self._drive(ci, packer, parser, ours - 50, 1, accel=-2.0, v_ego=0.0)[0] == ours
+    # only while stopped, and only while the camera brakes
+    assert self._drive(ci, packer, parser, 45, 1, accel=-2.0, v_ego=0.3)[0] > 45 + CAMERA_BRAKE_MARGIN
+    assert self._drive(ci, packer, parser, 0, 0, accel=-2.0, v_ego=0.0)[0] == ours
+
   def test_standstill_hold_release(self):
     ci, packer, parser = self._interface()
     self._drive(ci, packer, parser, 0, 0)
     # easing off its own hold, openpilot is still held to the camera's
     self._drive(ci, packer, parser, 329, 1, accel=-2.0, steps=300, v_ego=0.0)
     assert self._drive(ci, packer, parser, 329, 1, accel=0.1, steps=30, v_ego=0.0) == (329, CarControllerParams.THROTTLE_MIN)
-    assert not ci.CC.leaving_hold
-    # asking to go sends the gas tap, and the brake follows the camera's down until it lets go
-    for pressure in (329, 225, 20):
-      assert self._drive(ci, packer, parser, pressure, 1, accel=1.5, steps=100, v_ego=0.0) == (pressure, CarControllerParams.THROTTLE_MIN)
-      assert ci.CC.leaving_hold
-    brake, throttle = self._drive(ci, packer, parser, 0, 0, accel=1.5, v_ego=0.0)
+    # brake off and throttle on, which is what the gas tap waits for, and it stays so while the hold decays
+    brake, throttle = self._drive(ci, packer, parser, 329, 1, accel=1.5, steps=300, v_ego=0.0)
     assert brake == 0 and throttle > CarControllerParams.THROTTLE_INACTIVE
-    # the next stop is mirrored again
+    brake, throttle = self._drive(ci, packer, parser, 225, 1, accel=1.5, v_ego=0.3)
+    assert brake == 0 and throttle > CarControllerParams.THROTTLE_INACTIVE
+    # the camera lets go, and the next stop is mirrored again
+    self._drive(ci, packer, parser, 0, 0, accel=1.5, v_ego=2.0)
     assert self._drive(ci, packer, parser, 346, 1, v_ego=5.0) == (346, CarControllerParams.THROTTLE_MIN)
 
 
@@ -438,7 +449,7 @@ class TestSubaruCameraCopies(unittest.TestCase):
     CP_SP = CarInterface.get_params_sp(CP, car, fingerprints, [], alpha_long=True, is_release_sp=False, docs=False)
     return CarInterface(CP, CP_SP), CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
-  def _copies(self, ci, frames, addr, n, accel=0.0, v_ego=10.0):
+  def _copies(self, ci, frames, addr, n, accel=0.0, v_ego=10.0, brake_last=None, throttle_last=None):
     CC = structs.CarControl(enabled=True, longActive=True)
     CC.actuators.accel = accel
     CC = CC.as_reader()
@@ -449,6 +460,10 @@ class TestSubaruCameraCopies(unittest.TestCase):
       ci.update([(0, frames)])
       ci.CS.out.vEgo = v_ego
       ci.CS.out.standstill = v_ego == 0.0
+      if brake_last is not None:
+        ci.CC.brake_last = brake_last
+      if throttle_last is not None:
+        ci.CC.throttle_last = throttle_last
       _, sends = ci.apply(CC, structs.CarControlSP(), 0)
       out += [dat for a, dat, bus in sends if (a, bus) == (addr, 2)]
     return out
@@ -484,42 +499,43 @@ class TestSubaruCameraCopies(unittest.TestCase):
                 CanData(*packer.make_can_msg("Throttle", 0, {}))]
       assert {d[5] for d in self._copies(ci, frames, 0x40, 3)} == {expected}, car
 
-  def _hold(self, ci, packer, n, accel=1.5, v_ego=0.0, cam_brake=297, driver_pedal=0):
-    # the last frame of each: the camera's Throttle copy (pedal, combined) and openpilot's brake and throttle
-    frames = [CanData(*packer.make_can_msg("ES_Brake", 2, {"Cruise_Brake_Active": cam_brake > 0, "Brake_Pressure": cam_brake})),
-              CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1})),
+  def _tap(self, ci, packer, brake_last, throttle_last, v_ego=0.0, cam_brake=1, driver_pedal=0):
+    frames = [CanData(*packer.make_can_msg("ES_Brake", 2, {"Cruise_Brake_Active": cam_brake, "Brake_Pressure": 297 * cam_brake})),
               CanData(*packer.make_can_msg("Throttle", 0, {"Throttle_Pedal": driver_pedal}))]
-    CC = structs.CarControl(enabled=True, longActive=True)
-    CC.actuators.accel = accel
-    CC = CC.as_reader()
-    last = {}
-    for _ in range(n):
-      ci.update([(0, frames)])
-      ci.CS.out.vEgo = v_ego
-      ci.CS.out.standstill = v_ego == 0.0
-      last |= {(addr, bus): dat for addr, dat, bus in ci.apply(CC, structs.CarControlSP(), 0)[1]}
-    tap = last[0x40, 2][4], last[0x40, 2][6]
-    return tap, int.from_bytes(last[0x220, 0][2:4], "little"), int.from_bytes(last[0x221, 0][2:4], "little") & 0x1FFF
+    ci.update([(0, frames)])
+    ci.update([(0, frames)])
+    ci.CS.out.vEgo = v_ego
+    ci.CS.out.standstill = v_ego == 0.0
+    ci.CC.brake_last, ci.CC.throttle_last = brake_last, throttle_last
+    CC = structs.CarControl(enabled=True, longActive=True).as_reader()
+    out = []
+    for frame in range(4):
+      out += [(dat[4], dat[6]) for addr, dat, bus in ci.CC.create_camera_copies(ci.CC.packer, CC, ci.CS, frame)
+              if (addr, bus) == (0x40, 2)]
+    return out
 
   def test_gas_tap_threshold(self):
-    for name, tap, kwargs in (("openpilot braking", (0, 0), {"accel": -1.0}), ("leaving", (5, 5), {}),
-                              ("rolling", (0, 0), {"v_ego": 1.0}), ("camera released", (0, 0), {"cam_brake": 0})):
-      with self.subTest(name):
-        ci, packer = self._interface()
-        assert self._hold(ci, packer, 50, **kwargs)[0] == tap
+    ci, packer = self._interface()
+    # openpilot still on its own brake, or not yet asking for throttle: nothing to back a tap up
+    assert all(p == (0, 0) for p in self._tap(ci, packer, brake_last=130, throttle_last=2000))
+    assert all(p == (0, 0) for p in self._tap(ci, packer, brake_last=0, throttle_last=1818))
+    # brake released and real throttle commanded: pedal and combined throttle go out together
+    assert all(p == (5, 5) for p in self._tap(ci, packer, brake_last=0, throttle_last=2000))
+    # not once the car is moving, and not when the camera is not holding
+    assert all(p == (0, 0) for p in self._tap(ci, packer, brake_last=0, throttle_last=2000, v_ego=1.0))
+    assert all(p == (0, 0) for p in self._tap(ci, packer, brake_last=0, throttle_last=2000, cam_brake=0))
 
-  def test_hold_release(self):
-    for cam_brake in (20, 297):
-      with self.subTest(cam_brake=cam_brake):
-        ci, packer = self._interface("SUBARU_IMPREZA")
-        assert self._hold(ci, packer, 100, cam_brake=cam_brake) == ((5, 5), cam_brake, CarControllerParams.THROTTLE_MIN)
-        tap, brake, throttle = self._hold(ci, packer, 10, cam_brake=0)
-        assert (tap, brake) == ((0, 0), 0)
-        assert throttle > CarControllerParams.THROTTLE_INACTIVE
+  def test_gas_tap_release(self):
+    ci, packer = self._interface()
+    frames = [CanData(*packer.make_can_msg("ES_Brake", 2, {"Cruise_Brake_Active": 1, "Brake_Pressure": 297})),
+              CanData(*packer.make_can_msg("CruiseControl", 0, {"Cruise_Activated": 1})),
+              CanData(*packer.make_can_msg("Throttle", 0, {"Throttle_Pedal": 0}))]
+    copies = self._copies(ci, frames, 0x40, 50, accel=1.5, v_ego=0.0)
+    assert (copies[-1][4], copies[-1][6]) == (5, 5)
 
   def test_driver_pedal_priority(self):
     ci, packer = self._interface()
-    assert self._hold(ci, packer, 50, driver_pedal=17)[0][0] == 17
+    assert all(p[0] == 17 for p in self._tap(ci, packer, brake_last=0, throttle_last=2000, driver_pedal=17))
 
 
 class TestSubaruCameraFault(unittest.TestCase):
