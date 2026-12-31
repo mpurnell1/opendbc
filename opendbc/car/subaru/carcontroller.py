@@ -13,7 +13,7 @@ from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, CanBus, CarContr
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
-from opendbc.sunnypilot.car.subaru.camera_copies import CameraCopiesController
+from opendbc.sunnypilot.car.subaru.camera_copies import CAMERA_RELEASE_TIME, CameraCopiesController
 from opendbc.sunnypilot.car.subaru.stop_and_go import SnGCarController
 
 # The EPS raises Steer_Warning once the wheel has turned 20 deg within a second of unbroken LKAS_Request with
@@ -315,8 +315,10 @@ class CarController(CarControllerBase, SnGCarController, CameraCopiesController)
       # own the car does not honor faults it once it moves on (452 asked, 299 given, fault at the
       # stop: subaru-long-aeb-passthrough.md), so it is never given less than it asks for. The
       # panda cannot verify a copy, hence its cap. Its standstill hold lets go for the gas tap
-      # (camera_copies.py), and it faults on throttle against that hold.
-      self.leaving_hold = CS.out.standstill and cam_acc_braking and cruise_brake == 0 and \
+      # (camera_copies.py), and it faults on throttle against that hold. The tap goes out while the
+      # last of openpilot's own brake ramps off, so both are gone together.
+      self.leaving_hold = CS.out.standstill and cam_acc_braking and not self.decel_req and \
+                          cruise_brake <= self.p.CRAWL_BRAKE_RATE * CAMERA_RELEASE_TIME and \
                           cruise_throttle > CarControllerParams.THROTTLE_INACTIVE
       mirror_cam = cam_acc_braking and cam_brake > cruise_brake
       if mirror_cam:

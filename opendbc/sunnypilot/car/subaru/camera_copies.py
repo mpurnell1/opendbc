@@ -36,9 +36,9 @@ THROTTLE_CRUISE_V_BY_CAR = {
 
 # The camera holds the car at a standstill on its own brake until the driver taps the gas or RESUME;
 # openpilot pulling away under that hold is the one disagreement the copies cannot hide, so the copy
-# carries the stock stop-and-go gas tap and openpilot keeps the camera's brake until it lets go, 0.2 s
-# later with the engine running. The camera faults if openpilot is still on a brake of its own after
-# that, so the tap waits until openpilot asks for throttle and no brake.
+# carries the stock stop-and-go gas tap and openpilot keeps the camera's brake until it lets go.
+# A tap half a second before openpilot's own brake was off faulted the camera.
+CAMERA_RELEASE_TIME = 0.2  # s from the tap, with the engine running
 GAS_TAP_PEDAL = 5
 GAS_TAP_MAX_FRAMES = int(2.0 / DT_CTRL)
 
