@@ -318,6 +318,16 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
           self.assertTrue(self._tx(self._send_brake_msg(0, PCB_Warning=(raw >> 16) & 1, PCB_Warning_2=(raw >> 27) & 1)), hex_dat)
     self.safety.set_alternative_experience(0)
 
+  def test_stock_aeb_after_refused_brake(self):
+    for allowed, brake in ((False, 300), (True, self.MAX_BRAKE + 1)):
+      with self.subTest(allowed=allowed, brake=brake):
+        self.safety.set_controls_allowed(allowed)
+        self.assertFalse(self._tx(self._send_brake_msg(brake)))
+        self.assertTrue(self._rx(self._cam_brake_msg(100, PCB_Braking=1)))
+        self.assertTrue(self._cam_burst_forwarded())
+        self.assertTrue(self._rx(self._cam_brake_msg(0)))
+        self.assertFalse(self._cam_burst_forwarded())
+
   def test_brake_during_warning(self):
     # a warning without pressure does not keep openpilot from braking
     self.safety.set_controls_allowed(True)

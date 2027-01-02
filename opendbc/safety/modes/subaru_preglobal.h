@@ -177,11 +177,13 @@ static bool subaru_preglobal_tx_hook(const CANPacket_t *msg) {
 
     if (msg->addr == MSG_SUBARU_PG_ES_Brake) {
       int es_brake_pressure = (int)GET_BYTES_LE(msg, 0, 2);
-      safety.subaru_brake = es_brake_pressure;
+      // a brake over the limits never reaches the car, so it does not outweigh the camera's AEB
+      const bool brake_violation = longitudinal_brake_checks(es_brake_pressure, limits);
+      safety.subaru_brake = brake_violation ? 0 : es_brake_pressure;
       // only the camera claims pre-collision braking; openpilot may relay the warning of its last two frames
       const uint32_t false_warning = subaru_pg_pcb_warning(msg) & ~(safety.subaru_pcb_warning | safety.subaru_pcb_warning_prev);
       const bool aeb_claim = (false_warning != 0U) || GET_BIT(msg, 18U) || GET_BIT(msg, 19U) || GET_BIT(msg, 25U);
-      if (longitudinal_brake_checks(es_brake_pressure, limits) || aeb_claim || safety.subaru_stock_aeb) {
+      if (brake_violation || aeb_claim || safety.subaru_stock_aeb) {
         tx = false;
       }
     }

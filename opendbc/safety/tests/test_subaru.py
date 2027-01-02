@@ -410,6 +410,16 @@ class TestSubaruGen1LongitudinalSafety(TestSubaruLongitudinalSafetyBase, TestSub
         self.assertTrue(self._tx(self._send_rpm_msg(1000)))
         self.assertTrue(self._tx(self._send_gas_msg(self.INACTIVE_GAS + 1)))
 
+  def test_stock_aeb_after_refused_brake(self):
+    for allowed, brake in ((False, 300), (True, self.MAX_BRAKE + 1)):
+      with self.subTest(allowed=allowed, brake=brake):
+        self.safety.set_controls_allowed(allowed)
+        self.assertFalse(self._tx(self._send_brake_msg(brake)))
+        self.assertTrue(self._rx(self._cam_brake_msg(8, 100)))
+        self.assertTrue(self._cam_brake_forwarded())
+        self.assertTrue(self._rx(self._cam_brake_msg(0, 0)))
+        self.assertFalse(self._cam_brake_forwarded())
+
   def _cam_warning_msg(self, lkas_alert=0, lkas_alert_msg=0):
     values = {"LKAS_Alert": lkas_alert, "LKAS_Alert_Msg": lkas_alert_msg}
     return self.packer.make_can_msg_safety("ES_LKAS_State", SUBARU_CAM_BUS, values)
@@ -557,6 +567,11 @@ class TestSubaruGen1LongitudinalStockAebOffSafety(TestSubaruGen1LongitudinalSafe
     for aeb_status in (8, 4, 12):
       with self.subTest(aeb_status=aeb_status):
         self._burst_stays_ours([self._cam_brake_msg(aeb_status, 300)])
+
+  def test_stock_aeb_after_refused_brake(self):
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._tx(self._send_brake_msg(300)))
+    self._burst_stays_ours([self._cam_brake_msg(8, 100)])
 
   def test_collision_warning_forwards_the_precharge(self):
     for alert, alert_msg in ((1, 0), (2, 0), (5, 0), (0, 6)):
