@@ -396,10 +396,12 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
   // check es_brake brake_pressure limits
   if (msg->addr == MSG_SUBARU_ES_Brake) {
     int es_brake_pressure = (int)GET_BYTES_LE(msg, 2, 2);
-    safety.subaru_brake = es_brake_pressure;
+    // a brake over the limits never reaches the car, so it does not outweigh the camera's AEB
+    const bool brake_violation = longitudinal_brake_checks(es_brake_pressure, SUBARU_LONG_LIMITS);
+    safety.subaru_brake = brake_violation ? 0 : es_brake_pressure;
     // only the camera claims AEB, and while it does its frame is on the bus instead
     const bool aeb_claim = (msg->data[4] & 0xFU) != 0U;
-    violation = longitudinal_brake_checks(es_brake_pressure, SUBARU_LONG_LIMITS) || aeb_claim || safety.subaru_stock_aeb;
+    violation = brake_violation || aeb_claim || safety.subaru_stock_aeb;
   }
 
   // check es_distance cruise_throttle limits
